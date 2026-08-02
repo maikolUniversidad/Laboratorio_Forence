@@ -1,0 +1,228 @@
+# =============================================================================
+# Lab Forense Digital — Comandos de operación (Kubernetes + Kustomize)
+# =============================================================================
+
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+
+KUBECTL     := kubectl
+KUSTOMIZE   := kubectl kustomize
+OVERLAY_DEV := k8s/overlays/dev
+OVERLAY_PROD:= k8s/overlays/prod
+NS_ZONA1    := lab-zona1
+NS_ZONA3    := lab-zona3
+NS_INFRA    := lab-infra
+NS_MONITOR  := lab-monitoring
+
+.PHONY: help init-secrets tls-gen vault-init vault-unseal vault-status \
+        zona1-up zona1-down zona1-status zona1-restart \
+        zona3-up zona3-down zona3-status \
+        logs-zona1 logs-zona3 \
+        rotate-keys integrity-check backup transfer-results \
+        test-security audit-verify \
+        dev-up dev-down cluster-info gpu-status
+
+help:
+	@echo ""
+	@echo "  Lab Forense Digital — Kubernetes"
+	@echo "  ================================="
+	@echo ""
+	@echo "  Setup inicial:"
+	@echo "    make tls-gen          Genera PKI completa (CA + certs por servicio)"
+	@echo "    make init-secrets     Genera secretos y los carga en Vault"
+	@echo "    make vault-init       Inicializa Vault (solo primera vez)"
+	@echo "    make vault-unseal     Desella Vault tras reinicio"
+	@echo "    make vault-status     Estado de Vault (sellado/activo)"
+	@echo ""
+	@echo "  Producción:"
+	@echo "    make zona1-up         Despliega todos los servicios de Zona 1"
+	@echo "    make zona1-down       Elimina recursos de Zona 1"
+	@echo "    make zona1-status     Estado de pods en lab-zona1"
+	@echo "    make zona1-restart    Reinicia todos los deployments de Zona 1"
+	@echo "    make zona3-up         Despliega servidor del perito (Zona 3)"
+	@echo "    make zona3-down       Elimina recursos de Zona 3"
+	@echo "    make zona3-status     Estado de pods en lab-zona3"
+	@echo ""
+	@echo "  Desarrollo:"
+	@echo "    make dev-up           Despliega overlay dev (recursos reducidos, sin GPU)"
+	@echo "    make dev-down         Elimina overlay dev"
+	@echo ""
+	@echo "  Logs y diagnóstico:"
+	@echo "    make logs-zona1       Logs en tiempo real — todos los pods Zona 1"
+	@echo "    make logs-zona3       Logs en tiempo real — todos los pods Zona 3"
+	@echo "    make cluster-info     Resumen del cluster (nodos, namespaces, quotas)"
+	@echo "    make gpu-status       GPUs disponibles y asignadas"
+	@echo ""
+	@echo "  Seguridad y mantenimiento:"
+	@echo "    make rotate-keys      Rotación de claves Transit en Vault"
+	@echo "    make integrity-check  Verifica hashes SHA-256 + SHA3-256 de toda evidencia"
+	@echo "    make audit-verify     Valida cadena de hashes del log WORM"
+	@echo "    make backup           Sincroniza NAS 1 → NAS 2 (air-gap)"
+	@echo "    make transfer-results Empaqueta resultados cifrados AES-256-GCM para Zona 3"
+	@echo "    make test-security    Suite de pruebas de seguridad"
+	@echo ""
+
+# ── SETUP INICIAL ─────────────────────────────────────────────────────────────
+
+tls-gen:
+	@echo "[TLS] Generando PKI del laboratorio..."
+	@bash scripts/tls-gen.sh
+
+init-secrets:
+	@echo "[SECRETS] Generando secretos y cargando en Vault..."
+	@bash scripts/init-secrets.sh
+
+vault-init:
+	@echo "[VAULT] Inicializando Vault — guarda las unseal keys en lugar FÍSICAMENTE seguro"
+	@$(KUBECTL) exec -n $(NS_ZONA1) vault-0 -- vault operator init \
+		-key-shares=5 \
+		-key-threshold=3 \
+		-format=json | tee vault-init-output.json
+	@echo ""
+	@echo "[VAULT] CRÍTICO: Guarda vault-init-output.json en lugar seguro y elimínalo del disco"
+
+vault-unseal:
+	@echo "[VAULT] Desellando Vault (necesitas 3 de 5 unseal keys)..."
+	@bash scripts/vault-unseal.sh
+
+vault-status:
+	@echo "[VAULT] Estado de Vault:"
+	@$(KUBECTL) exec -n $(NS_ZONA1) vault-0 -- vault status
+
+# ── PRODUCCIÓN: ZONA 1 ────────────────────────────────────────────────────────
+
+zona1-up:
+	@echo "[ZONA1] Desplegando servicios de laboratorio (prod)..."
+	@$(KUBECTL) apply -k $(OVERLAY_PROD)
+	@echo "[ZONA1] Esperando que pods críticos estén Ready..."
+	@$(KUBECTL) wait --for=condition=Ready pod \
+		-l app=vault -n $(NS_ZONA1) --timeout=120s
+	@$(KUBECTL) wait --for=condition=Ready pod \
+		-l app=postgres -n $(NS_ZONA1) --timeout=120s
+	@$(KUBECTL) wait --for=condition=Ready pod \
+		-l app=auth-service -n $(NS_ZONA1) --timeout=120s
+	@echo "[ZONA1] Laboratorio desplegado."
+
+zona1-down:
+	@echo "[ZONA1] Eliminando recursos de Zona 1..."
+	@$(KUBECTL) delete -k $(OVERLAY_PROD) --ignore-not-found=true
+
+zona1-status:
+	@echo "[ZONA1] Pods:"
+	@$(KUBECTL) get pods -n $(NS_ZONA1) -o wide
+	@echo ""
+	@echo "[ZONA1] Servicios:"
+	@$(KUBECTL) get svc -n $(NS_ZONA1)
+	@echo ""
+	@echo "[ZONA1] ResourceQuota:"
+	@$(KUBECTL) describe resourcequota -n $(NS_ZONA1)
+
+zona1-restart:
+	@echo "[ZONA1] Reiniciando todos los deployments..."
+	@$(KUBECTL) rollout restart deployment -n $(NS_ZONA1)
+	@$(KUBECTL) rollout status deployment -n $(NS_ZONA1) --timeout=300s
+
+logs-zona1:
+	@$(KUBECTL) logs -n $(NS_ZONA1) -l zone=zona1 -f --max-log-requests=20
+
+# ── PRODUCCIÓN: ZONA 3 ────────────────────────────────────────────────────────
+
+zona3-up:
+	@echo "[ZONA3] Desplegando servidor del perito..."
+	@$(KUBECTL) apply -k k8s/zona3
+	@$(KUBECTL) wait --for=condition=Ready pod \
+		-l app=auth-zona3 -n $(NS_ZONA3) --timeout=120s
+	@echo "[ZONA3] Servidor del perito desplegado."
+
+zona3-down:
+	@echo "[ZONA3] Eliminando recursos de Zona 3..."
+	@$(KUBECTL) delete -k k8s/zona3 --ignore-not-found=true
+
+zona3-status:
+	@echo "[ZONA3] Pods:"
+	@$(KUBECTL) get pods -n $(NS_ZONA3) -o wide
+	@echo ""
+	@echo "[ZONA3] Servicios:"
+	@$(KUBECTL) get svc -n $(NS_ZONA3)
+
+logs-zona3:
+	@$(KUBECTL) logs -n $(NS_ZONA3) -l zone=zona3 -f --max-log-requests=10
+
+# ── DESARROLLO ────────────────────────────────────────────────────────────────
+
+dev-up:
+	@echo "[DEV] Desplegando overlay de desarrollo (sin GPU, recursos reducidos)..."
+	@$(KUBECTL) apply -k $(OVERLAY_DEV)
+
+dev-down:
+	@echo "[DEV] Eliminando overlay de desarrollo..."
+	@$(KUBECTL) delete -k $(OVERLAY_DEV) --ignore-not-found=true
+
+# ── DIAGNÓSTICO ───────────────────────────────────────────────────────────────
+
+cluster-info:
+	@echo "[CLUSTER] Nodos:"
+	@$(KUBECTL) get nodes -o wide
+	@echo ""
+	@echo "[CLUSTER] Namespaces:"
+	@$(KUBECTL) get namespaces
+	@echo ""
+	@echo "[CLUSTER] PVCs:"
+	@$(KUBECTL) get pvc -A
+	@echo ""
+	@echo "[CLUSTER] NetworkPolicies:"
+	@$(KUBECTL) get networkpolicies -A
+
+gpu-status:
+	@echo "[GPU] Capacidad y asignación de GPUs (L40S × 8 total):"
+	@$(KUBECTL) get nodes -o custom-columns=\
+		"NODE:.metadata.name,\
+		GPU_CAPACITY:.status.capacity.nvidia\.com/gpu,\
+		GPU_ALLOCATABLE:.status.allocatable.nvidia\.com/gpu"
+	@echo ""
+	@echo "[GPU] Pods con GPU asignada:"
+	@$(KUBECTL) get pods -A -o custom-columns=\
+		"NS:.metadata.namespace,POD:.metadata.name,\
+		GPU:.spec.containers[0].resources.requests.nvidia\.com/gpu" \
+		| grep -v "<none>"
+
+# ── SEGURIDAD ─────────────────────────────────────────────────────────────────
+
+rotate-keys:
+	@echo "[SECURITY] Rotando claves Transit en Vault — programar ventana de mantenimiento"
+	@$(KUBECTL) exec -n $(NS_ZONA1) vault-0 -- \
+		vault write -f transit/keys/evidence-key/rotate
+	@$(KUBECTL) exec -n $(NS_ZONA1) vault-0 -- \
+		vault write -f transit/keys/results-key/rotate
+	@echo "[SECURITY] Claves rotadas. Versiones anteriores siguen descifrando hasta rewrap."
+
+integrity-check:
+	@echo "[INTEGRITY] Verificando hashes SHA-256 + SHA3-256 de toda evidencia..."
+	@bash scripts/verify-integrity.sh
+
+audit-verify:
+	@echo "[AUDIT] Validando cadena de hashes WORM (log SHA3-256)..."
+	@$(KUBECTL) exec -n $(NS_ZONA1) \
+		$(shell $(KUBECTL) get pod -n $(NS_ZONA1) -l app=audit-service \
+			-o jsonpath='{.items[0].metadata.name}') \
+		-- curl -sk https://localhost:8001/audit/verify | jq .
+
+backup:
+	@echo "[BACKUP] Sincronizando NAS 1 → NAS 2 (air-gap)..."
+	@bash scripts/backup-nas.sh
+
+transfer-results:
+	@echo "[TRANSFER] Empaquetando resultados cifrados AES-256-GCM para Zona 3..."
+	@bash scripts/transfer-results.sh
+
+test-security:
+	@echo "[SECURITY TEST] Ejecutando suite de pruebas..."
+	@echo "  → Verificando NetworkPolicies (Zona1 ↔ Zona3 bloqueadas)..."
+	@bash scripts/test-security.sh
+	@echo "  → Verificando que no hay Kubernetes Secrets con credenciales..."
+	@$(KUBECTL) get secrets -A -o json | \
+		python3 -c "import sys,json,base64; \
+		[print('WARN:', s['metadata']['namespace'], s['metadata']['name']) \
+		for s in json.load(sys.stdin)['items'] \
+		if s.get('type') != 'kubernetes.io/tls' \
+		and s['metadata'].get('name','').startswith('lab-')]"

@@ -1,0 +1,27 @@
+# Normalización de finales de línea.
+# El repositorio se edita en Windows pero se ejecuta en contenedores Linux:
+# un .sh con CRLF falla con "bad interpreter" dentro del contenedor.
+
+* text=auto eol=lf
+
+# Scripts y configuración que el contenedor ejecuta: LF siempre.
+*.sh            text eol=lf
+*.py            text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.hcl           text eol=lf
+*.conf          text eol=lf
+*.md            text eol=lf
+*.txt           text eol=lf
+*.html          text eol=lf
+Makefile        text eol=lf
+Dockerfile*     text eol=lf
+.env.*.example  text eol=lf
+
+# Binarios: sin conversión.
+*.png           binary
+*.jpg           binary
+*.pdf           binary
+*.pptx          binary
+*.ufdr          binary
+*.img           binary

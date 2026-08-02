@@ -1,0 +1,150 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-service
+  namespace: lab-zona1
+  labels:
+    app: auth-service
+    tier: core
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auth-service
+  template:
+    metadata:
+      labels:
+        app: auth-service
+        tier: core
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-auth: "secret/data/lab-services/auth"
+        vault.hashicorp.com/agent-inject-template-auth: |
+          {{- with secret "secret/data/lab-services/auth" -}}
+          JWT_PRIVATE_KEY={{ .Data.data.jwt_private_key }}
+          JWT_PUBLIC_KEY={{ .Data.data.jwt_public_key }}
+          TOTP_SECRET={{ .Data.data.totp_secret }}
+          REDIS_PASSWORD={{ .Data.data.redis_password }}
+          DB_PASSWORD={{ .Data.data.db_password }}
+          {{- end }}
+    spec:
+      serviceAccountName: vault-auth
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: auth-service
+          image: lab-forence/auth-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/auth
+              exec uvicorn app.main:app \
+                --host 0.0.0.0 --port 8000 \
+                --ssl-keyfile /tls/auth-service.key \
+                --ssl-certfile /tls/auth-service.crt
+          ports:
+            - containerPort: 8000
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: JWT_ALGORITHM
+              value: RS256
+            - name: JWT_EXPIRY_MINUTES
+              value: "30"
+            - name: TOTP_REQUIRED
+              value: "true"
+            - name: CONSTANT_DELAY_MS
+              value: "500"
+            - name: REDIS_URL
+              value: "rediss://redis.lab-zona1.svc.cluster.local:6380"
+            - name: DB_URL
+              value: "postgresql://auth_user@postgres.lab-zona1.svc.cluster.local:5432/forense_lab"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+              scheme: HTTPS
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: tls
+          secret:
+            secretName: auth-service-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: auth-service
+  ports:
+    - port: 8000
+      name: https
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: auth-service-hpa
+  namespace: lab-zona1
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: auth-service
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: auth-service-pdb
+  namespace: lab-zona1
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: auth-service

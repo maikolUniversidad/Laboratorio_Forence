@@ -1,0 +1,3 @@
+-r ../../../shared/requirements-base.txt
+# El runtime no carga modelos: habla con el LLM local por HTTP y con los
+# microservicios del pipeline. Su dependencia pesada es httpx, ya en la base.

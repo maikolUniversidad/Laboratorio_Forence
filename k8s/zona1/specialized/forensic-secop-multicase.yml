@@ -1,0 +1,327 @@
+---
+# Forensic Digital Service — análisis forense profundo: imágenes de disco, tráfico de red
+# GPU grande: procesamiento de evidencia binaria con LLM local
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forensic-digital
+  namespace: lab-zona1
+  labels:
+    app: forensic-digital
+    tier: specialized
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: forensic-digital
+  template:
+    metadata:
+      labels:
+        app: forensic-digital
+        tier: specialized
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-forensic: "secret/data/lab-services/forensic-digital"
+    spec:
+      serviceAccountName: lab-service
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: forensic-digital
+          image: lab-forence/forensic-digital:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/forensic
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8300 \
+                --ssl-keyfile /tls/forensic-digital.key \
+                --ssl-certfile /tls/forensic-digital.crt
+          ports:
+            - containerPort: 8300
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LLM_URL
+              value: "https://ollama.lab-zona1.svc.cluster.local:11434"
+            - name: LLM_MODEL
+              value: llama3.1:70b
+            - name: MINIO_URL
+              value: "https://minio.lab-zona1.svc.cluster.local:9000"
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: forensic-digital
+            # AI nunca toca evidencia original — solo copia desencriptada para análisis
+            - name: WORK_ON_COPY
+              value: "true"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "4"
+              memory: "32Gi"
+              nvidia.com/gpu: "2"
+            limits:
+              cpu: "16"
+              memory: "128Gi"
+              nvidia.com/gpu: "4"   # L40S × 4 para análisis de imágenes grandes
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8300
+              scheme: HTTPS
+            initialDelaySeconds: 60
+            periodSeconds: 20
+      volumes:
+        - name: tls
+          secret:
+            secretName: forensic-digital-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 100Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forensic-digital
+  namespace: lab-zona1
+spec:
+  selector:
+    app: forensic-digital
+  ports:
+    - port: 8300
+      name: https
+
+---
+# SECOP Analysis Service — detecta los 7 patrones de corrupción en contratos públicos
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secop-analysis
+  namespace: lab-zona1
+  labels:
+    app: secop-analysis
+    tier: specialized
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: secop-analysis
+  template:
+    metadata:
+      labels:
+        app: secop-analysis
+        tier: specialized
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-secop: "secret/data/lab-services/secop"
+    spec:
+      serviceAccountName: lab-service
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: secop-analysis
+          image: lab-forence/secop-analysis:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/secop
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8301 \
+                --ssl-keyfile /tls/secop-analysis.key \
+                --ssl-certfile /tls/secop-analysis.crt
+          ports:
+            - containerPort: 8301
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LLM_URL
+              value: "https://ollama.lab-zona1.svc.cluster.local:11434"
+            - name: LLM_MODEL
+              value: llama3.1:70b
+            - name: KNOWLEDGE_SERVICE_URL
+              value: "https://knowledge-service.lab-zona1.svc.cluster.local:8103"
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: secop-analysis
+            - name: PATTERN_VERSION
+              value: "kb-patrones-v1.0"
+            # Hallazgos son hipótesis, no veredictos — XAI obligatorio
+            - name: HYPOTHESIS_MODE
+              value: "true"
+            - name: ALTERNATIVE_EXPLANATIONS_REQUIRED
+              value: "true"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "2"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: "48Gi"
+              nvidia.com/gpu: "2"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8301
+              scheme: HTTPS
+            initialDelaySeconds: 30
+            periodSeconds: 15
+      volumes:
+        - name: tls
+          secret:
+            secretName: secop-analysis-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: secop-analysis
+  namespace: lab-zona1
+spec:
+  selector:
+    app: secop-analysis
+  ports:
+    - port: 8301
+      name: https
+
+---
+# Multi-Case Service — correlación cruzada entre múltiples casos activos
+# Mayor asignación de GPU por la magnitud de los grafos de conocimiento
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: multi-case
+  namespace: lab-zona1
+  labels:
+    app: multi-case
+    tier: specialized
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: multi-case
+  template:
+    metadata:
+      labels:
+        app: multi-case
+        tier: specialized
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-multicase: "secret/data/lab-services/multi-case"
+    spec:
+      serviceAccountName: lab-service
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: multi-case
+          image: lab-forence/multi-case:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/multicase
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8302 \
+                --ssl-keyfile /tls/multi-case.key \
+                --ssl-certfile /tls/multi-case.crt
+          ports:
+            - containerPort: 8302
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: NEO4J_URL
+              value: "bolt://neo4j.lab-zona1.svc.cluster.local:7687"
+            - name: QDRANT_URL
+              value: "https://qdrant.lab-zona1.svc.cluster.local:6333"
+            - name: LLM_URL
+              value: "https://ollama.lab-zona1.svc.cluster.local:11434"
+            - name: LLM_MODEL
+              value: llama3.1:70b
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: multi-case
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "4"
+              memory: "32Gi"
+              nvidia.com/gpu: "2"
+            limits:
+              cpu: "16"
+              memory: "128Gi"
+              nvidia.com/gpu: "4"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8302
+              scheme: HTTPS
+            initialDelaySeconds: 60
+            periodSeconds: 20
+      volumes:
+        - name: tls
+          secret:
+            secretName: multi-case-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 50Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: multi-case
+  namespace: lab-zona1
+spec:
+  selector:
+    app: multi-case
+  ports:
+    - port: 8302
+      name: https

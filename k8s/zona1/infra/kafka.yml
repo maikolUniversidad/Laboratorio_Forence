@@ -1,0 +1,123 @@
+---
+# Kafka — bus de mensajes para pipeline de evidencia y auditoría
+# KRaft mode (sin Zookeeper desde Kafka 3.3+)
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  namespace: lab-zona1
+  labels:
+    app: kafka
+    tier: infra
+spec:
+  serviceName: kafka-headless
+  replicas: 1   # expandir a 3 para HA
+  selector:
+    matchLabels:
+      app: kafka
+  template:
+    metadata:
+      labels:
+        app: kafka
+        tier: infra
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-kafka: "secret/data/lab-services/kafka"
+    spec:
+      serviceAccountName: vault-auth
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: confluentinc/cp-kafka:7.6.1
+          env:
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: "broker,controller"
+            - name: KAFKA_LISTENERS
+              value: "SSL://0.0.0.0:9093,CONTROLLER://0.0.0.0:9094"
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: "SSL://kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "SSL:SSL,CONTROLLER:SSL"
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@kafka-0.kafka-headless.lab-zona1.svc.cluster.local:9094"
+            - name: KAFKA_SSL_KEYSTORE_LOCATION
+              value: "/tls/kafka.keystore.jks"
+            - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: "/tls/kafka.truststore.jks"
+            - name: KAFKA_SSL_CLIENT_AUTH
+              value: "required"
+            # Tópicos de auditoría inmutables
+            - name: KAFKA_LOG_RETENTION_HOURS
+              value: "8760"   # 1 año
+            - name: KAFKA_LOG_CLEANUP_POLICY
+              value: "delete"
+          ports:
+            - containerPort: 9093
+              name: ssl
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "8Gi"
+      volumes:
+        - name: tls
+          secret:
+            secretName: kafka-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nvme-fast
+        resources:
+          requests:
+            storage: 100Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: lab-zona1
+spec:
+  selector:
+    app: kafka
+  ports:
+    - port: 9093
+      name: ssl
+  clusterIP: None
+
+---
+# ConfigMap de tópicos de Kafka — se crean al inicio
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-topics
+  namespace: lab-zona1
+data:
+  topics: |
+    lab.evidence.ingested:partitions=3:replication=1:retention.ms=31536000000
+    lab.pipeline.normalized:partitions=3:replication=1
+    lab.pipeline.enriched:partitions=3:replication=1
+    lab.pipeline.correlated:partitions=3:replication=1
+    lab.alerts.generated:partitions=6:replication=1
+    lab.audit.events:partitions=1:replication=1:cleanup.policy=delete:retention.ms=31536000000
+    lab.audit.custody:partitions=1:replication=1:cleanup.policy=delete:retention.ms=-1

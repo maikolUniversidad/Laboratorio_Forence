@@ -1,0 +1,105 @@
+---
+# MinIO — almacenamiento de evidencia cifrada en NAS 1
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+  namespace: lab-zona1
+  labels:
+    app: minio
+    tier: infra
+spec:
+  serviceName: minio-headless
+  replicas: 1   # expandir a 4 para MinIO distributed con erasure coding
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+        tier: infra
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-minio: "secret/data/lab-services/minio"
+        vault.hashicorp.com/agent-inject-template-minio: |
+          {{- with secret "secret/data/lab-services/minio" -}}
+          MINIO_ROOT_USER={{ .Data.data.root_user }}
+          MINIO_ROOT_PASSWORD={{ .Data.data.root_password }}
+          MINIO_KMS_SECRET_KEY=lab-key-1:{{ .Data.data.kms_key }}
+          {{- end }}
+    spec:
+      serviceAccountName: vault-auth
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: minio
+          image: minio/minio:RELEASE.2024-06-11T03-13-30Z
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/minio
+              exec minio server /data --console-address :9001 --certs-dir /tls
+          ports:
+            - name: api
+              containerPort: 9000
+            - name: console
+              containerPort: 9001
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: evidence-data
+              mountPath: /data
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "1"
+              memory: "4Gi"
+            limits:
+              cpu: "8"
+              memory: "32Gi"
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: 9000
+              scheme: HTTPS
+            initialDelaySeconds: 15
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: minio-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: evidence-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nas1-evidence   # NAS 1 físico
+        resources:
+          requests:
+            storage: 500Gi  # NAS 1 tiene 1PB — esto es la cuota inicial
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: lab-zona1
+spec:
+  selector:
+    app: minio
+  ports:
+    - name: api
+      port: 9000
+    - name: console
+      port: 9001

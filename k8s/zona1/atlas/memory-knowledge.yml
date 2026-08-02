@@ -1,0 +1,191 @@
+---
+# Memory Service — memoria episódica de Atlas (contexto de casos activos)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memory-service
+  namespace: lab-zona1
+  labels:
+    app: memory-service
+    tier: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: memory-service
+  template:
+    metadata:
+      labels:
+        app: memory-service
+        tier: atlas
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-memory: "secret/data/lab-services/memory"
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: memory-service
+          image: lab-forence/memory-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/memory
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8102 \
+                --ssl-keyfile /tls/memory-service.key \
+                --ssl-certfile /tls/memory-service.crt
+          ports:
+            - containerPort: 8102
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: REDIS_URL
+              value: "rediss://redis.lab-zona1.svc.cluster.local:6380"
+            - name: QDRANT_URL
+              value: "https://qdrant.lab-zona1.svc.cluster.local:6333"
+            - name: EMBEDDING_MODEL
+              value: nomic-embed-text-v1
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8102
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: memory-service-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memory-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: memory-service
+  ports:
+    - port: 8102
+      name: https
+
+---
+# Knowledge Service — base de conocimiento: patrones SECOP, leyes, jurisprudencia
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knowledge-service
+  namespace: lab-zona1
+  labels:
+    app: knowledge-service
+    tier: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: knowledge-service
+  template:
+    metadata:
+      labels:
+        app: knowledge-service
+        tier: atlas
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-kb: "secret/data/lab-services/knowledge"
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: knowledge-service
+          image: lab-forence/knowledge-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/kb
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8103 \
+                --ssl-keyfile /tls/knowledge-service.key \
+                --ssl-certfile /tls/knowledge-service.crt
+          ports:
+            - containerPort: 8103
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: NEO4J_URL
+              value: "bolt://neo4j.lab-zona1.svc.cluster.local:7687"
+            - name: QDRANT_URL
+              value: "https://qdrant.lab-zona1.svc.cluster.local:6333"
+            - name: KB_VERSION
+              value: "kb-patrones-v1.0"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8103
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: knowledge-service-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: knowledge-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: knowledge-service
+  ports:
+    - port: 8103
+      name: https

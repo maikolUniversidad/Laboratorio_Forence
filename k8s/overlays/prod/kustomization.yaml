@@ -1,0 +1,53 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+bases:
+  - ../../base
+  - ../../zona1
+  - ../../zona3
+
+commonLabels:
+  environment: prod
+  track: stable
+
+# Prod: imágenes pinadas a versiones estables, GPU habilitado, réplicas de producción
+images:
+  - name: lab-forence/auth-service
+    newTag: "1.0.0"
+  - name: lab-forence/audit-service
+    newTag: "1.0.0"
+  - name: lab-forence/orchestrator
+    newTag: "1.0.0"
+  - name: lab-forence/agent-runtime
+    newTag: "1.0.0"
+  - name: lab-forence/ingestion-service
+    newTag: "1.0.0"
+  - name: lab-forence/normalization-service
+    newTag: "1.0.0"
+  - name: lab-forence/enrichment-service
+    newTag: "1.0.0"
+  - name: lab-forence/correlation-service
+    newTag: "1.0.0"
+  - name: lab-forence/alert-service
+    newTag: "1.0.0"
+  - name: lab-forence/report-service
+    newTag: "1.0.0"
+  - name: lab-forence/forensic-digital
+    newTag: "1.0.0"
+  - name: lab-forence/secop-analysis
+    newTag: "1.0.0"
+  - name: lab-forence/multi-case
+    newTag: "1.0.0"
+  - name: lab-forence/case-portal
+    newTag: "1.0.0"
+  - name: lab-forence/alert-viewer
+    newTag: "1.0.0"
+  - name: lab-forence/report-api
+    newTag: "1.0.0"
+  - name: lab-forence/memory-service
+    newTag: "1.0.0"
+  - name: lab-forence/knowledge-service
+    newTag: "1.0.0"
+
+# En prod todos los StatefulSets de infra tienen PDB minAvailable: 1 ya definido
+# Los Deployments de core/atlas tienen HPA con minReplicas según archivo base

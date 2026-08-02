@@ -1,0 +1,107 @@
+---
+# Redis — caché de sesiones JWT y rate-limiting del auth-service
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: lab-zona1
+  labels:
+    app: redis
+    tier: infra
+spec:
+  serviceName: redis-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+        tier: infra
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-redis: "secret/data/lab-services/redis"
+        vault.hashicorp.com/agent-inject-template-redis: |
+          {{- with secret "secret/data/lab-services/redis" -}}
+          requirepass {{ .Data.data.password }}
+          {{- end }}
+    spec:
+      serviceAccountName: vault-auth
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+      containers:
+        - name: redis
+          image: redis:7.2-alpine
+          command:
+            - sh
+            - -c
+            - |
+              exec redis-server \
+                --requirepass "$(grep requirepass /vault/secrets/redis | awk '{print $2}')" \
+                --tls-port 6380 \
+                --port 0 \
+                --tls-cert-file /tls/redis.crt \
+                --tls-key-file /tls/redis.key \
+                --tls-ca-cert-file /tls/ca.crt \
+                --tls-auth-clients yes \
+                --appendonly yes \
+                --appendfsync everysec \
+                --save ""
+          ports:
+            - containerPort: 6380
+              name: tls
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: redis-data
+              mountPath: /data
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "2Gi"
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "-p", "6380", "--tls", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: redis-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: redis-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nvme-fast
+        resources:
+          requests:
+            storage: 10Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: lab-zona1
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6380
+      name: tls
+  clusterIP: None

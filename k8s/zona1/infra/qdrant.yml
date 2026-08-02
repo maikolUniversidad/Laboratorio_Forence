@@ -1,0 +1,207 @@
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: qdrant
+  namespace: lab-zona1
+  labels:
+    app: qdrant
+    tier: infra
+spec:
+  serviceName: qdrant-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qdrant
+  template:
+    metadata:
+      labels:
+        app: qdrant
+        tier: infra
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-qdrant: "secret/data/lab-services/qdrant"
+    spec:
+      serviceAccountName: vault-auth
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:v1.9.2
+          env:
+            - name: QDRANT__SERVICE__ENABLE_TLS
+              value: "true"
+            - name: QDRANT__TLS__CERT
+              value: /tls/qdrant.crt
+            - name: QDRANT__TLS__KEY
+              value: /tls/qdrant.key
+            - name: QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS
+              value: "8"
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/qdrant
+              exec ./qdrant
+          ports:
+            - containerPort: 6333
+              name: https
+            - containerPort: 6334
+              name: grpc
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: qdrant-data
+              mountPath: /qdrant/storage
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "1"
+              memory: "4Gi"
+            limits:
+              cpu: "8"
+              memory: "32Gi"   # vectores de 15 casos en memoria
+      volumes:
+        - name: tls
+          secret:
+            secretName: qdrant-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: qdrant-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nvme-fast
+        resources:
+          requests:
+            storage: 200Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+  namespace: lab-zona1
+spec:
+  selector:
+    app: qdrant
+  ports:
+    - name: https
+      port: 6333
+    - name: grpc
+      port: 6334
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: neo4j
+  namespace: lab-zona1
+  labels:
+    app: neo4j
+    tier: infra
+spec:
+  serviceName: neo4j-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: neo4j
+  template:
+    metadata:
+      labels:
+        app: neo4j
+        tier: infra
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-neo4j: "secret/data/lab-services/neo4j"
+    spec:
+      serviceAccountName: vault-auth
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 7474
+        fsGroup: 7474
+      containers:
+        - name: neo4j
+          image: neo4j:5.19-enterprise
+          env:
+            - name: NEO4J_PLUGINS
+              value: '["apoc","graph-data-science"]'
+            - name: NEO4J_dbms_ssl_policy_bolt_enabled
+              value: "true"
+            - name: NEO4J_dbms_ssl_policy_https_enabled
+              value: "true"
+            - name: NEO4J_dbms_security_procedures_unrestricted
+              value: "apoc.*,gds.*"
+            - name: NEO4J_dbms_memory_heap_initial__size
+              value: "4G"
+            - name: NEO4J_dbms_memory_heap_max__size
+              value: "16G"
+            - name: NEO4J_dbms_memory_pagecache_size
+              value: "8G"
+          command:
+            - sh
+            - -c
+            - |
+              export NEO4J_AUTH=$(cat /vault/secrets/neo4j)
+              exec neo4j console
+          ports:
+            - containerPort: 7474
+              name: https
+            - containerPort: 7687
+              name: bolt
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: neo4j-data
+              mountPath: /data
+            - name: neo4j-logs
+              mountPath: /logs
+            - name: tls
+              mountPath: /var/lib/neo4j/certificates
+              readOnly: true
+          resources:
+            requests:
+              cpu: "2"
+              memory: "16Gi"
+            limits:
+              cpu: "8"
+              memory: "32Gi"
+      volumes:
+        - name: neo4j-logs
+          emptyDir: {}
+        - name: tls
+          secret:
+            secretName: neo4j-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: neo4j-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nvme-fast
+        resources:
+          requests:
+            storage: 200Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: neo4j
+  namespace: lab-zona1
+spec:
+  selector:
+    app: neo4j
+  ports:
+    - name: https
+      port: 7474
+    - name: bolt
+      port: 7687

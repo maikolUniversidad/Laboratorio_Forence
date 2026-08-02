@@ -1,0 +1,129 @@
+---
+# OPA-based policy engine — evalúa permisos Zero Trust en cada solicitud
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: policy-engine
+  namespace: lab-zona1
+  labels:
+    app: policy-engine
+    tier: core
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: policy-engine
+  template:
+    metadata:
+      labels:
+        app: policy-engine
+        tier: core
+    spec:
+      serviceAccountName: lab-service
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: opa
+          image: openpolicyagent/opa:0.65.0
+          args:
+            - run
+            - --server
+            - --addr=:8181
+            - --tls-cert-file=/tls/policy-engine.crt
+            - --tls-private-key-file=/tls/policy-engine.key
+            - /policies
+          ports:
+            - containerPort: 8181
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: policies
+              mountPath: /policies
+              readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: policies
+          configMap:
+            name: opa-policies
+        - name: tls
+          secret:
+            secretName: policy-engine-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: policy-engine
+  namespace: lab-zona1
+spec:
+  selector:
+    app: policy-engine
+  ports:
+    - port: 8181
+      name: https
+
+---
+# Políticas OPA — acceso por rol a cada endpoint
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-policies
+  namespace: lab-zona1
+data:
+  lab_authz.rego: |
+    package lab.authz
+
+    default allow = false
+
+    # Investigadores pueden ingerir evidencia y consultar alertas
+    allow {
+      input.role == "investigador"
+      input.zone == "zona1"
+      input.action in {"evidence:ingest", "alert:read", "case:read"}
+    }
+
+    # Coordinadores pueden gestionar casos
+    allow {
+      input.role in {"coordinador", "supervisor"}
+      input.zone == "zona1"
+    }
+
+    # Peritos en zona3 solo ven resultados
+    allow {
+      input.role in {"perito_senior", "perito_junior"}
+      input.zone == "zona3"
+      input.action in {"result:read", "alert:validate", "report:read"}
+    }
+
+    # Supervisores en zona3 pueden firmar reportes
+    allow {
+      input.role == "supervisor"
+      input.zone == "zona3"
+    }

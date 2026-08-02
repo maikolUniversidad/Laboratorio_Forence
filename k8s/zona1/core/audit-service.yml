@@ -1,0 +1,124 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-service
+  namespace: lab-zona1
+  labels:
+    app: audit-service
+    tier: core
+spec:
+  replicas: 1    # single writer garantiza orden del hash chain
+  strategy:
+    type: Recreate   # sin rolling update — el chain_hash necesita un solo escritor
+  selector:
+    matchLabels:
+      app: audit-service
+  template:
+    metadata:
+      labels:
+        app: audit-service
+        tier: core
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-audit: "secret/data/lab-services/audit"
+    spec:
+      serviceAccountName: lab-service
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: audit-service
+          image: lab-forence/audit-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/audit
+              exec uvicorn app.main:app \
+                --host 0.0.0.0 --port 8001 \
+                --ssl-keyfile /tls/audit-service.key \
+                --ssl-certfile /tls/audit-service.crt
+          ports:
+            - containerPort: 8001
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false   # necesita escribir WORM log
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: AUDIT_LOG_PATH
+              value: /worm/audit.jsonl
+            - name: AUDIT_HASH_CHAIN
+              value: "true"
+            - name: AUDIT_HASH_ALGORITHM
+              value: SHA3-256
+          volumeMounts:
+            - name: worm-audit
+              mountPath: /worm
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+              scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: worm-audit
+          persistentVolumeClaim:
+            claimName: audit-worm-pvc
+        - name: tls
+          secret:
+            secretName: audit-service-tls
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: audit-worm-pvc
+  namespace: lab-zona1
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: worm-logs
+  resources:
+    requests:
+      storage: 100Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: audit-service
+  ports:
+    - port: 8001
+      name: https
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: audit-service-pdb
+  namespace: lab-zona1
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: audit-service

@@ -1,0 +1,207 @@
+---
+# Ingestion Service — recibe evidencia, calcula SHA-256 + SHA3-256, sube a MinIO
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingestion-service
+  namespace: lab-zona1
+  labels:
+    app: ingestion-service
+    tier: pipeline
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ingestion-service
+  template:
+    metadata:
+      labels:
+        app: ingestion-service
+        tier: pipeline
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-ingest: "secret/data/lab-services/ingestion"
+        vault.hashicorp.com/agent-inject-template-ingest: |
+          {{- with secret "secret/data/lab-services/ingestion" -}}
+          MINIO_ACCESS_KEY={{ .Data.data.minio_access_key }}
+          MINIO_SECRET_KEY={{ .Data.data.minio_secret_key }}
+          TRANSIT_KEY_ID={{ .Data.data.transit_key_id }}
+          {{- end }}
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: ingestion-service
+          image: lab-forence/ingestion-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/ingest
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8200 \
+                --ssl-keyfile /tls/ingestion-service.key \
+                --ssl-certfile /tls/ingestion-service.crt
+          ports:
+            - containerPort: 8200
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: MINIO_URL
+              value: "https://minio.lab-zona1.svc.cluster.local:9000"
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: AUDIT_SERVICE_URL
+              value: "https://audit-service.lab-zona1.svc.cluster.local:8001"
+            - name: VAULT_ADDR
+              value: "https://vault.lab-zona1.svc.cluster.local:8200"
+            - name: MAX_EVIDENCE_BYTES
+              value: "214748364800"   # 200 GB
+            - name: ALLOWED_FORMATS
+              value: "ufdr,e01,dd,iso,zip,tar,mp4,mov,avi,mp3,wav,pdf,docx,xlsx,csv,json,xml,jpg,png"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "16Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8200
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: ingestion-service-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 50Gi   # espacio temporal para evidencia en tránsito
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingestion-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: ingestion-service
+  ports:
+    - port: 8200
+      name: https
+
+---
+# Normalization Service — extrae metadatos, estructura evidencia para análisis
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: normalization-service
+  namespace: lab-zona1
+  labels:
+    app: normalization-service
+    tier: pipeline
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: normalization-service
+  template:
+    metadata:
+      labels:
+        app: normalization-service
+        tier: pipeline
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-norm: "secret/data/lab-services/normalization"
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: normalization-service
+          image: lab-forence/normalization-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/norm
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8201 \
+                --ssl-keyfile /tls/normalization-service.key \
+                --ssl-certfile /tls/normalization-service.crt
+          ports:
+            - containerPort: 8201
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: normalization
+            - name: MINIO_URL
+              value: "https://minio.lab-zona1.svc.cluster.local:9000"
+            - name: DB_URL
+              value: "postgresql://norm_user@postgres.lab-zona1.svc.cluster.local:5432/forense_lab"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "16Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8201
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: normalization-service-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 20Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: normalization-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: normalization-service
+  ports:
+    - port: 8201
+      name: https

@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grafo del caso — Laboratorio Forense Digital</title>
+<!--
+  Visualizador force-directed del grafo del caso — Zona 3.
+
+  AIR-GAP: cero dependencias externas. Sin CDN, sin d3, sin fuentes remotas.
+  La simulación de fuerzas está implementada aquí abajo (~120 líneas) porque
+  cargar una librería por red rompería el aislamiento de la zona.
+
+  El grafo se calcula en Zona 1; aquí solo se pinta lo ya calculado. Esta
+  página nunca ve evidencia: recibe nodos, aristas y pesos.
+
+  Codificación (guía de visualización):
+    - Color: 3 tonos validados (CVD all-pairs, claro y oscuro).
+    - Forma: canal secundario — la identidad nunca depende solo del color.
+    - Etiqueta directa en todo nodo visible.
+    - Vista de tabla equivalente para lectura sin gráfica.
+-->
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --plane: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --border: rgba(11, 11, 11, 0.10);
+    --kind-entidad: #2a78d6;
+    --kind-alerta: #eb6834;
+    --kind-evidencia: #1baf7a;
+    --kind-estructural: #898781;
+    --critical: #d03b3b;
+    --warning: #fab219;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --plane: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --border: rgba(255, 255, 255, 0.10);
+      --kind-entidad: #3987e5;
+      --kind-alerta: #d95926;
+      --kind-evidencia: #199e70;
+      --kind-estructural: #898781;
+      --critical: #d03b3b;
+      --warning: #fab219;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --plane: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255, 255, 255, 0.10);
+    --kind-entidad: #3987e5;
+    --kind-alerta: #d95926;
+    --kind-evidencia: #199e70;
+    --kind-estructural: #898781;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--plane, #f9f9f7);
+    color: var(--text-primary, #0b0b0b);
+  }
+  .viz-root {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: var(--plane);
+    color: var(--text-primary);
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 16px;
+    padding: 14px 18px 10px;
+  }
+  h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  .meta { color: var(--text-secondary); font-size: 12px; }
+  .meta b { font-weight: 600; color: var(--text-primary); }
+
+  .banner {
+    margin: 0 18px 10px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--warning);
+    background: var(--surface-1);
+    border-radius: 0 6px 6px 0;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+  .banner[hidden] { display: none; }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 0 18px 12px;
+  }
+  .toolbar input[type="search"] {
+    flex: 1 1 220px;
+    min-width: 160px;
+    max-width: 340px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text-primary);
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .toolbar button {
+    padding: 6px 11px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text-secondary);
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .toolbar button:hover { color: var(--text-primary); }
+  .toolbar button[aria-pressed="true"] {
+    color: var(--text-primary);
+    border-color: var(--axis);
+  }
+
+  .stage {
+    position: relative;
+    flex: 1 1 auto;
+    margin: 0 18px 14px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    min-height: 320px;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+
+  .legend {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding: 8px 11px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    max-width: calc(100% - 24px);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-item.off { opacity: .35; }
+  .legend button {
+    display: flex; align-items: center; gap: 6px;
+    padding: 0; border: 0; background: none; cursor: pointer;
+    font: inherit; color: inherit;
+  }
+
+  .tooltip {
+    position: absolute;
+    z-index: 5;
+    max-width: 280px;
+    padding: 9px 11px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .13);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .1s;
+  }
+  .tooltip.on { opacity: 1; }
+  .tooltip .t-label {
+    display: block;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 3px;
+    word-break: break-word;
+  }
+  .tooltip dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 4px 0 0; }
+  .tooltip dt { color: var(--muted); }
+  .tooltip dd { margin: 0; color: var(--text-secondary); }
+
+  .empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 20px;
+  }
+  .empty[hidden] { display: none; }
+
+  .table-view { margin: 0 18px 18px; }
+  .table-view[hidden] { display: none; }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  caption { text-align: left; padding: 10px 12px 6px; color: var(--text-secondary); font-size: 12px; }
+  th, td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1 id="title">Grafo del caso</h1>
+    <span class="meta" id="summary">Cargando…</span>
+  </header>
+
+  <p class="banner" id="banner" hidden role="status"></p>
+
+  <div class="toolbar">
+    <input type="search" id="search" placeholder="Buscar nodo por nombre…" aria-label="Buscar nodo por nombre">
+    <button type="button" id="btn-reset">Centrar</button>
+    <button type="button" id="btn-labels" aria-pressed="true">Etiquetas</button>
+    <button type="button" id="btn-table" aria-pressed="false">Vista de tabla</button>
+    <span class="meta" id="focus-note"></span>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="canvas" aria-label="Grafo de relaciones del caso. Use la vista de tabla para el detalle textual." role="img"></canvas>
+    <p class="empty" id="empty" hidden>Sin datos de grafo para este caso.</p>
+    <div class="legend" id="legend" aria-label="Convenciones"></div>
+    <div class="tooltip" id="tooltip" role="tooltip"></div>
+  </div>
+
+  <section class="table-view" id="table-view" hidden aria-label="Vista de tabla del grafo">
+    <div class="table-wrap">
+      <table>
+        <caption id="table-caption"></caption>
+        <thead>
+          <tr><th scope="col">Nodo</th><th scope="col">Tipo</th><th scope="col" class="num">Conexiones</th><th scope="col">Relacionado con</th></tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // --- Codificación de tipos ------------------------------------------------
+  // Color: solo 3 tonos, los únicos que superan la verificación CVD con todos
+  // los pares en pantalla. La forma es el canal secundario, y todo nodo lleva
+  // su etiqueta: la identidad nunca depende del color.
+  var KINDS = {
+    entity:   { label: "Entidad",    color: "--kind-entidad",     shape: "circle" },
+    evidence: { label: "Evidencia",  color: "--kind-evidencia",   shape: "square" },
+    alert:    { label: "Alerta",     color: "--kind-alerta",      shape: "triangle" },
+    pattern:  { label: "Patrón",     color: "--kind-entidad",     shape: "diamond" },
+    doc:      { label: "Documento",  color: "--kind-evidencia",   shape: "circle" },
+    case:     { label: "Caso",       color: "--kind-estructural", shape: "hexagon" },
+    agent:    { label: "Agente",     color: "--kind-estructural", shape: "square" }
+  };
+  function kindOf(k) { return KINDS[k] || KINDS.entity; }
+
+  var css = getComputedStyle(document.querySelector(".viz-root"));
+  function tone(name) { return css.getPropertyValue(name).trim() || "#888"; }
+  function palette() {
+    var c = getComputedStyle(document.querySelector(".viz-root"));
+    return {
+      surface: c.getPropertyValue("--surface-1").trim(),
+      grid: c.getPropertyValue("--grid").trim(),
+      axis: c.getPropertyValue("--axis").trim(),
+      muted: c.getPropertyValue("--muted").trim(),
+      text: c.getPropertyValue("--text-primary").trim(),
+      textSecondary: c.getPropertyValue("--text-secondary").trim(),
+      kind: function (k) { return c.getPropertyValue(kindOf(k).color).trim(); }
+    };
+  }
+
+  // --- Estado ---------------------------------------------------------------
+  var nodes = [], links = [], byId = {};
+  var hidden = {};                 // tipos ocultos por la leyenda
+  var showLabels = true;
+  var hovered = null, focused = null, dragging = null;
+  var view = { x: 0, y: 0, k: 1 };
+  var alpha = 1;
+  var raf = null;
+
+  var canvas = document.getElementById("canvas");
+  var ctx = canvas.getContext("2d");
+  var stage = document.getElementById("stage");
+  var tooltip = document.getElementById("tooltip");
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var W = 0, H = 0;
+
+  function resize() {
+    var r = stage.getBoundingClientRect();
+    W = r.width; H = r.height;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  // --- Simulación de fuerzas ------------------------------------------------
+  // Verlet amortiguado con cuatro fuerzas: resorte en las aristas, repulsión
+  // entre todos los pares, atracción al centro y colisión. O(n²) por tick, que
+  // con el tope de 400 nodos del servicio corre de sobra a 60 fps.
+  var CHARGE = -900, LINK_DIST = 96, LINK_K = 0.05, CENTER_K = 0.005, DAMP = 0.86;
+
+  function radiusOf(n) { return 5 + Math.min(Math.sqrt(n.weight || 1) * 3.4, 16); }
+
+  function tick() {
+    var i, j, a, b, dx, dy, d2, d, f;
+
+    for (i = 0; i < nodes.length; i++) {
+      a = nodes[i];
+      for (j = i + 1; j < nodes.length; j++) {
+        b = nodes[j];
+        dx = b.x - a.x; dy = b.y - a.y;
+        d2 = dx * dx + dy * dy;
+        if (d2 < 1e-4) { dx = (Math.random() - 0.5) * 0.1; dy = (Math.random() - 0.5) * 0.1; d2 = 0.01; }
+        if (d2 > 250000) continue;                // corte: más allá la fuerza es ruido
+        d = Math.sqrt(d2);
+        f = (CHARGE * alpha) / d2;
+        var fx = (dx / d) * f, fy = (dy / d) * f;
+        a.vx += fx; a.vy += fy;
+        b.vx -= fx; b.vy -= fy;
+
+        var minD = radiusOf(a) + radiusOf(b) + 3;  // colisión: 2px de aire entre marcas
+        if (d < minD) {
+          var push = ((minD - d) / d) * 0.5;
+          a.x -= dx * push; a.y -= dy * push;
+          b.x += dx * push; b.y += dy * push;
+        }
+      }
+    }
+
+    for (i = 0; i < links.length; i++) {
+      var l = links[i];
+      a = l.s; b = l.t;
+      if (!a || !b) continue;
+      dx = b.x - a.x; dy = b.y - a.y;
+      d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+      f = (d - LINK_DIST) * LINK_K * alpha;
+      a.vx += (dx / d) * f; a.vy += (dy / d) * f;
+      b.vx -= (dx / d) * f; b.vy -= (dy / d) * f;
+    }
+
+    for (i = 0; i < nodes.length; i++) {
+      a = nodes[i];
+      a.vx += (0 - a.x) * CENTER_K * alpha;
+      a.vy += (0 - a.y) * CENTER_K * alpha;
+      if (a === dragging) { a.vx = 0; a.vy = 0; continue; }
+      a.vx *= DAMP; a.vy *= DAMP;
+      a.x += a.vx; a.y += a.vy;
+    }
+
+    alpha *= 0.994;
+    if (alpha < 0.02) alpha = 0.02;               // piso: el grafo sigue vivo al arrastrar
+  }
+
+  // Encuadre automático: el grafo debe llenar el lienzo sin que nadie toque el
+  // zoom. Se mantiene activo hasta que el perito interviene (rueda, arrastre) —
+  // a partir de ahí manda él, y "Centrar" lo devuelve al encuadre.
+  var autoFit = true;
+
+  function fitToView(immediate) {
+    var vis = nodes.filter(visible);
+    if (!vis.length || !W || !H) return;
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (var i = 0; i < vis.length; i++) {
+      var r = radiusOf(vis[i]) + 26;              // aire para la etiqueta bajo el nodo
+      if (vis[i].x - r < minX) minX = vis[i].x - r;
+      if (vis[i].x + r > maxX) maxX = vis[i].x + r;
+      if (vis[i].y - r < minY) minY = vis[i].y - r;
+      if (vis[i].y + r > maxY) maxY = vis[i].y + r;
+    }
+    var pad = 28;
+    var k = Math.min((W - pad * 2) / Math.max(maxX - minX, 1), (H - pad * 2) / Math.max(maxY - minY, 1));
+    k = Math.min(Math.max(k, 0.25), 1.9);
+    var cx = -((minX + maxX) / 2) * k, cy = -((minY + maxY) / 2) * k;
+    if (immediate) { view.k = k; view.x = cx; view.y = cy; return; }
+    var ease = 0.12;                              // seguimiento suave mientras converge
+    view.k += (k - view.k) * ease;
+    view.x += (cx - view.x) * ease;
+    view.y += (cy - view.y) * ease;
+  }
+
+  // --- Dibujo ---------------------------------------------------------------
+  function shapePath(c, shape, x, y, r) {
+    c.beginPath();
+    switch (shape) {
+      case "square":
+        c.rect(x - r, y - r, r * 2, r * 2);
+        break;
+      case "triangle":
+        c.moveTo(x, y - r * 1.15);
+        c.lineTo(x + r * 1.05, y + r * 0.8);
+        c.lineTo(x - r * 1.05, y + r * 0.8);
+        c.closePath();
+        break;
+      case "diamond":
+        c.moveTo(x, y - r * 1.2); c.lineTo(x + r * 1.2, y);
+        c.lineTo(x, y + r * 1.2); c.lineTo(x - r * 1.2, y);
+        c.closePath();
+        break;
+      case "hexagon":
+        for (var i = 0; i < 6; i++) {
+          var ang = Math.PI / 6 + i * Math.PI / 3;
+          var px = x + Math.cos(ang) * r * 1.15, py = y + Math.sin(ang) * r * 1.15;
+          if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.closePath();
+        break;
+      default:
+        c.arc(x, y, r, 0, Math.PI * 2);
+    }
+  }
+
+  function visible(n) { return !hidden[n.kind]; }
+
+  function neighbours(n) {
+    var set = {};
+    for (var i = 0; i < links.length; i++) {
+      if (links[i].s === n) set[links[i].t.id] = true;
+      else if (links[i].t === n) set[links[i].s.id] = true;
+    }
+    return set;
+  }
+
+  function priority(n, focusSet) {
+    if (n === hovered || n === focused) return 4;
+    if (n.matched) return 3;
+    if (focusSet && focusSet[n.id]) return 2;
+    if (n.kind === "case" || n.kind === "alert") return 1;   // estructurales y hallazgos primero
+    return Math.min(n.weight || 0, 0.99);
+  }
+
+  function collides(box, placed) {
+    for (var i = 0; i < placed.length; i++) {
+      var q = placed[i];
+      if (box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]) return true;
+    }
+    return false;
+  }
+
+  function draw() {
+    var p = palette();
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(W / 2 + view.x, H / 2 + view.y);
+    ctx.scale(view.k, view.k);
+
+    var focusSet = focused ? neighbours(focused) : null;
+    var i, l, n;
+
+    // Aristas primero, recesivas.
+    for (i = 0; i < links.length; i++) {
+      l = links[i];
+      if (!visible(l.s) || !visible(l.t)) continue;
+      var lit = !focused || l.s === focused || l.t === focused;
+      ctx.beginPath();
+      ctx.moveTo(l.s.x, l.s.y);
+      ctx.lineTo(l.t.x, l.t.y);
+      ctx.strokeStyle = lit ? p.axis : p.grid;
+      ctx.globalAlpha = lit ? 0.9 : 0.25;
+      ctx.lineWidth = Math.min(0.8 + (l.weight || 1) * 0.35, 2.4);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Nodos: relleno por tipo + anillo de superficie de 2px para separar marcas
+    // superpuestas (es lo que hace legible un cúmulo denso).
+    for (i = 0; i < nodes.length; i++) {
+      n = nodes[i];
+      if (!visible(n)) continue;
+      var r = radiusOf(n);
+      var dim = focused && n !== focused && !(focusSet && focusSet[n.id]);
+      ctx.globalAlpha = dim ? 0.22 : 1;
+      shapePath(ctx, kindOf(n.kind).shape, n.x, n.y, r);
+      ctx.fillStyle = p.kind(n.kind);
+      ctx.fill();
+      ctx.lineWidth = 2 / view.k;
+      ctx.strokeStyle = p.surface;
+      ctx.stroke();
+      if (n === hovered || n === focused || n.matched) {
+        shapePath(ctx, kindOf(n.kind).shape, n.x, n.y, r + 3.5);
+        ctx.strokeStyle = p.text;
+        ctx.lineWidth = 1.5 / view.k;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Etiquetas: selectivas y sin solaparse. Rotular los 25 nodos de un cúmulo
+    // denso produce una mancha ilegible, así que se recorren por prioridad
+    // (hover, foco, coincidencia de búsqueda, peso) y se descarta la etiqueta
+    // que chocaría con otra ya colocada. El detalle completo está a un hover
+    // de distancia, y siempre en la vista de tabla.
+    if (showLabels) {
+      var fontPx = 11 / Math.max(view.k, 0.55);
+      ctx.font = fontPx + "px system-ui, -apple-system, 'Segoe UI', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+
+      var ordered = nodes.filter(visible).sort(function (a, b) {
+        return priority(b, focusSet) - priority(a, focusSet);
+      });
+      // Las marcas ocupan sitio: una etiqueta no debe caer encima de otro nodo.
+      var placed = [];
+      for (i = 0; i < ordered.length; i++) {
+        var nr = radiusOf(ordered[i]) + 1;
+        placed.push([ordered[i].x - nr, ordered[i].y - nr, ordered[i].x + nr, ordered[i].y + nr]);
+      }
+      var nodeBoxes = placed.length;
+      for (i = 0; i < ordered.length; i++) {
+        n = ordered[i];
+        var pri = priority(n, focusSet);
+        if (pri < 1 && placed.length - nodeBoxes >= 26) continue;   // tope de rótulos por vista
+        var text = n.label.length > 26 ? n.label.slice(0, 25) + "…" : n.label;
+        var tw = ctx.measureText(text).width;
+        var lx = n.x, ly = n.y + radiusOf(n) + 3;
+        var box = [lx - tw / 2 - 2, ly - 1, lx + tw / 2 + 2, ly + fontPx + 1];
+        if (pri < 3 && collides(box, placed)) continue;  // el foco y el hover siempre se rotulan
+        placed.push(box);
+        ctx.lineWidth = 3 / view.k;
+        ctx.strokeStyle = p.surface;
+        ctx.strokeText(text, lx, ly);                    // halo: legible sobre aristas
+        ctx.fillStyle = (n === hovered || n === focused) ? p.text : p.textSecondary;
+        ctx.fillText(text, lx, ly);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function loop() {
+    tick();
+    if (autoFit && !dragging) fitToView(false);
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+
+  // --- Interacción ----------------------------------------------------------
+  function toWorld(cx, cy) {
+    return { x: (cx - W / 2 - view.x) / view.k, y: (cy - H / 2 - view.y) / view.k };
+  }
+
+  function pick(cx, cy) {
+    var w = toWorld(cx, cy), best = null, bestD = Infinity;
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (!visible(n)) continue;
+      var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy);
+      // Área de acierto mayor que la marca: un nodo de 6px no se atrapa con el ratón.
+      if (d < radiusOf(n) + 7 && d < bestD) { best = n; bestD = d; }
+    }
+    return best;
+  }
+
+  function showTooltip(n, cx, cy) {
+    var deg = 0;
+    for (var i = 0; i < links.length; i++) if (links[i].s === n || links[i].t === n) deg++;
+    var rows = '<dt>Tipo</dt><dd>' + kindOf(n.kind).label + '</dd>' +
+               '<dt>Conexiones</dt><dd>' + deg + '</dd>';
+    if (n.namespace) rows += '<dt>Ámbito</dt><dd>' + esc(n.namespace) + '</dd>';
+    var meta = n.meta || {};
+    Object.keys(meta).slice(0, 4).forEach(function (k) {
+      var v = meta[k];
+      if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) return;
+      rows += '<dt>' + esc(k) + '</dt><dd>' + esc(String(Array.isArray(v) ? v.join(", ") : v)) + '</dd>';
+    });
+    tooltip.innerHTML = '<span class="t-label">' + esc(n.label) + '</span><dl>' + rows + '</dl>';
+    tooltip.classList.add("on");
+    var tw = tooltip.offsetWidth, th = tooltip.offsetHeight;
+    tooltip.style.left = Math.min(Math.max(8, cx + 14), W - tw - 8) + "px";
+    tooltip.style.top = Math.min(Math.max(8, cy + 14), H - th - 8) + "px";
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  var panning = null;
+
+  canvas.addEventListener("pointermove", function (e) {
+    var r = canvas.getBoundingClientRect();
+    var cx = e.clientX - r.left, cy = e.clientY - r.top;
+
+    if (dragging) {
+      var w = toWorld(cx, cy);
+      dragging.x = w.x; dragging.y = w.y;
+      alpha = Math.max(alpha, 0.35);
+      return;
+    }
+    if (panning) {
+      view.x += cx - panning.x; view.y += cy - panning.y;
+      panning = { x: cx, y: cy };
+      return;
+    }
+    var hit = pick(cx, cy);
+    if (hit !== hovered) {
+      hovered = hit;
+      canvas.style.cursor = hit ? "pointer" : "grab";
+    }
+    if (hit) showTooltip(hit, cx, cy);
+    else tooltip.classList.remove("on");
+  });
+
+  canvas.addEventListener("pointerdown", function (e) {
+    var r = canvas.getBoundingClientRect();
+    var cx = e.clientX - r.left, cy = e.clientY - r.top;
+    var hit = pick(cx, cy);
+    canvas.setPointerCapture(e.pointerId);
+    if (hit) { dragging = hit; alpha = Math.max(alpha, 0.4); }
+    else { panning = { x: cx, y: cy }; autoFit = false; }
+  });
+
+  canvas.addEventListener("pointerup", function (e) {
+    var r = canvas.getBoundingClientRect();
+    var hit = pick(e.clientX - r.left, e.clientY - r.top);
+    if (hit && dragging === hit && Math.abs(hit.vx) < 2) {
+      focused = (focused === hit) ? null : hit;
+      updateFocusNote();
+    }
+    dragging = null; panning = null;
+  });
+
+  canvas.addEventListener("pointerleave", function () {
+    dragging = null; panning = null; hovered = null;
+    tooltip.classList.remove("on");
+  });
+
+  canvas.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    autoFit = false;
+    var factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    var next = Math.min(Math.max(view.k * factor, 0.25), 4);
+    var r = canvas.getBoundingClientRect();
+    var cx = e.clientX - r.left - W / 2, cy = e.clientY - r.top - H / 2;
+    view.x = cx - (cx - view.x) * (next / view.k);
+    view.y = cy - (cy - view.y) * (next / view.k);
+    view.k = next;
+  }, { passive: false });
+
+  function updateFocusNote() {
+    var note = document.getElementById("focus-note");
+    if (!focused) { note.textContent = ""; return; }
+    var deg = 0;
+    for (var i = 0; i < links.length; i++) if (links[i].s === focused || links[i].t === focused) deg++;
+    note.textContent = "Enfocado: " + focused.label + " (" + deg + " conexiones) — clic de nuevo para soltar";
+  }
+
+  // --- Controles ------------------------------------------------------------
+  document.getElementById("btn-reset").addEventListener("click", function () {
+    focused = null;
+    autoFit = true;
+    alpha = 0.9;
+    fitToView(true);
+    updateFocusNote();
+  });
+
+  document.getElementById("btn-labels").addEventListener("click", function () {
+    showLabels = !showLabels;
+    this.setAttribute("aria-pressed", String(showLabels));
+  });
+
+  document.getElementById("btn-table").addEventListener("click", function () {
+    var tv = document.getElementById("table-view");
+    var on = tv.hasAttribute("hidden");
+    if (on) tv.removeAttribute("hidden"); else tv.setAttribute("hidden", "");
+    this.setAttribute("aria-pressed", String(on));
+  });
+
+  document.getElementById("search").addEventListener("input", function () {
+    var q = this.value.trim().toLowerCase();
+    var found = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].matched = q.length > 1 && nodes[i].label.toLowerCase().indexOf(q) !== -1;
+      if (nodes[i].matched) found++;
+    }
+    document.getElementById("focus-note").textContent =
+      q.length > 1 ? found + " nodo(s) coinciden con “" + q + "”" : (focused ? "" : "");
+    if (!q) updateFocusNote();
+  });
+
+  function buildLegend() {
+    var present = {};
+    nodes.forEach(function (n) { present[n.kind] = (present[n.kind] || 0) + 1; });
+    var legend = document.getElementById("legend");
+    legend.innerHTML = "";
+    Object.keys(present).forEach(function (kind) {
+      var k = kindOf(kind);
+      var wrap = document.createElement("div");
+      wrap.className = "legend-item";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", "true");
+      var sw = document.createElement("canvas");
+      sw.width = 22; sw.height = 22;
+      sw.style.width = "11px"; sw.style.height = "11px";
+      var c2 = sw.getContext("2d");
+      c2.scale(2, 2);
+      shapePath(c2, k.shape, 5.5, 5.5, 4.4);
+      c2.fillStyle = tone(k.color);
+      c2.fill();
+      btn.appendChild(sw);
+      btn.appendChild(document.createTextNode(k.label + " (" + present[kind] + ")"));
+      btn.addEventListener("click", function () {
+        hidden[kind] = !hidden[kind];
+        wrap.classList.toggle("off", !!hidden[kind]);
+        btn.setAttribute("aria-pressed", String(!hidden[kind]));
+        alpha = Math.max(alpha, 0.5);
+        autoFit = true;                            // reencuadra a lo que queda visible
+      });
+      wrap.appendChild(btn);
+      legend.appendChild(wrap);
+    });
+  }
+
+  function buildTable() {
+    var body = document.getElementById("table-body");
+    var adj = {};
+    links.forEach(function (l) {
+      (adj[l.s.id] = adj[l.s.id] || []).push(l.t.label + " (" + l.kind + ")");
+      (adj[l.t.id] = adj[l.t.id] || []).push(l.s.label);
+    });
+    var rows = nodes.slice().sort(function (a, b) {
+      return (adj[b.id] || []).length - (adj[a.id] || []).length;
+    });
+    document.getElementById("table-caption").textContent =
+      "Mismos datos del grafo en forma de tabla — " + nodes.length + " nodos, " + links.length + " relaciones, ordenados por conectividad.";
+    body.innerHTML = rows.map(function (n) {
+      var rel = adj[n.id] || [];
+      return "<tr><td>" + esc(n.label) + "</td><td>" + kindOf(n.kind).label +
+        "</td><td class='num'>" + rel.length + "</td><td>" +
+        esc(rel.slice(0, 6).join("; ") + (rel.length > 6 ? " …" : "")) + "</td></tr>";
+    }).join("");
+  }
+
+  // --- Carga ----------------------------------------------------------------
+  function seed(payload) {
+    var raw = payload.nodes || [];
+    var rawEdges = payload.edges || payload.links || [];
+    byId = {};
+    // Distribución inicial en espiral: converge más rápido y de forma
+    // reproducible que sembrar posiciones al azar.
+    nodes = raw.map(function (n, i) {
+      var ang = i * 2.399963, rad = 30 * Math.sqrt(i + 1);
+      var node = {
+        id: n.id, label: n.label || n.id, kind: n.kind || "entity",
+        weight: n.weight || 1, namespace: n.namespace, meta: n.meta || {},
+        x: Math.cos(ang) * rad, y: Math.sin(ang) * rad, vx: 0, vy: 0, matched: false
+      };
+      byId[node.id] = node;
+      return node;
+    });
+    links = rawEdges.map(function (e) {
+      return { s: byId[e.source], t: byId[e.target], kind: e.kind || "rel", weight: e.weight || 1 };
+    }).filter(function (l) { return l.s && l.t; });
+
+    document.getElementById("summary").innerHTML =
+      "<b>" + nodes.length + "</b> nodos · <b>" + links.length + "</b> relaciones · fuente: " +
+      esc(payload.source || "—") + (payload.kb_version ? " · KB " + esc(payload.kb_version) : "");
+
+    if (payload.degraded) {
+      var b = document.getElementById("banner");
+      b.textContent = "Grafo en modo degradado: " + (payload.degraded_reason || "backend de grafo no disponible") +
+        ". Lo que ve puede estar incompleto — verifique antes de usarlo en el informe.";
+      b.removeAttribute("hidden");
+    }
+    if (payload.case_id) {
+      document.getElementById("title").textContent = "Grafo del caso " + payload.case_id;
+    }
+
+    document.getElementById("empty").toggleAttribute("hidden", nodes.length > 0);
+    buildLegend();
+    buildTable();
+    alpha = 1;
+    if (!raf) loop();
+  }
+
+  function fail(message) {
+    document.getElementById("summary").textContent = "";
+    var b = document.getElementById("banner");
+    b.textContent = message;
+    b.removeAttribute("hidden");
+    var e = document.getElementById("empty");
+    e.textContent = "No se pudo cargar el grafo.";
+    e.removeAttribute("hidden");
+  }
+
+  window.addEventListener("resize", resize);
+  // El lienzo también cambia de alto al abrir la vista de tabla, no solo al
+  // redimensionar la ventana. Sin esto los nodos se dibujan como elipses.
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      resize();
+      if (autoFit) fitToView(true);
+    }).observe(stage);
+  }
+  resize();
+
+  // El grafo llega inyectado por el servidor, o se pide al endpoint declarado
+  // en data-endpoint. El token vive en sessionStorage: esta página no lo guarda.
+  if (window.__GRAPH__) {
+    seed(window.__GRAPH__);
+  } else {
+    var endpoint = document.body.getAttribute("data-endpoint") ||
+      new URLSearchParams(location.search).get("endpoint");
+    if (!endpoint) { fail("No se indicó el origen del grafo (data-endpoint)."); return; }
+    var token = sessionStorage.getItem("lab_token") || "";
+    fetch(endpoint, {
+      headers: token ? { Authorization: "Bearer " + token } : {},
+      credentials: "same-origin"
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(seed)
+      .catch(function (err) { fail("No se pudo cargar el grafo: " + err.message); });
+  }
+})();
+</script>
+</body>
+</html>

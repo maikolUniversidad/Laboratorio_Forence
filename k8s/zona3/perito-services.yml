@@ -1,0 +1,532 @@
+---
+# Auth Zona 3 — validación de JWT + TOTP para peritos
+# Solo acepta tokens con zone="zona3" y rol en {perito_senior, perito_junior, supervisor}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-zona3
+  namespace: lab-zona3
+  labels:
+    app: auth-zona3
+    tier: core
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auth-zona3
+  template:
+    metadata:
+      labels:
+        app: auth-zona3
+        tier: core
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "perito-service"
+        vault.hashicorp.com/agent-inject-secret-auth3: "secret/data/zona3/auth"
+        vault.hashicorp.com/agent-inject-template-auth3: |
+          {{- with secret "secret/data/zona3/auth" -}}
+          JWT_PUBLIC_KEY={{ .Data.data.jwt_public_key }}
+          REDIS_PASSWORD={{ .Data.data.redis_password }}
+          {{- end }}
+    spec:
+      serviceAccountName: perito-service
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: auth-zona3
+          image: lab-forence/auth-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/auth3
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8400 \
+                --ssl-keyfile /tls/auth-zona3.key \
+                --ssl-certfile /tls/auth-zona3.crt
+          ports:
+            - containerPort: 8400
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: JWT_ALGORITHM
+              value: RS256
+            - name: ALLOWED_ZONES
+              value: zona3
+            - name: ALLOWED_ROLES
+              value: "perito_senior,perito_junior,supervisor"
+            - name: MFA_REQUIRED
+              value: "true"
+            - name: SESSION_TIMEOUT_MINUTES
+              value: "30"
+            - name: MAX_CONCURRENT_SESSIONS
+              value: "1"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+      volumes:
+        - name: tls
+          secret:
+            secretName: auth-zona3-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth-zona3
+  namespace: lab-zona3
+spec:
+  selector:
+    app: auth-zona3
+  ports:
+    - port: 8400
+      name: https
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: auth-zona3-pdb
+  namespace: lab-zona3
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: auth-zona3
+
+---
+# Case Portal — interfaz del perito para gestionar casos y validar alertas
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: case-portal
+  namespace: lab-zona3
+  labels:
+    app: case-portal
+    tier: perito
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: case-portal
+  template:
+    metadata:
+      labels:
+        app: case-portal
+        tier: perito
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "perito-service"
+        vault.hashicorp.com/agent-inject-secret-portal: "secret/data/zona3/portal"
+    spec:
+      serviceAccountName: perito-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: case-portal
+          image: lab-forence/case-portal:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/portal
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8401 \
+                --ssl-keyfile /tls/case-portal.key \
+                --ssl-certfile /tls/case-portal.crt
+          ports:
+            - containerPort: 8401
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: AUTH_SERVICE_URL
+              value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
+            - name: RESULTS_MOUNT
+              value: /mnt/results
+            - name: AUDIT_SERVICE_URL
+              value: "https://audit-zona3.lab-zona3.svc.cluster.local:8405"
+          volumeMounts:
+            - name: results-store
+              mountPath: /mnt/results
+              readOnly: true   # perito solo lee — nunca modifica resultados
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8401
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: results-store
+          persistentVolumeClaim:
+            claimName: results-pvc
+            readOnly: true
+        - name: tls
+          secret:
+            secretName: case-portal-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: case-portal
+  namespace: lab-zona3
+spec:
+  selector:
+    app: case-portal
+  ports:
+    - port: 8401
+      name: https
+
+---
+# Alert Viewer — visualiza alertas PENDING para validación del perito
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-viewer
+  namespace: lab-zona3
+  labels:
+    app: alert-viewer
+    tier: perito
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alert-viewer
+  template:
+    metadata:
+      labels:
+        app: alert-viewer
+        tier: perito
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "perito-service"
+        vault.hashicorp.com/agent-inject-secret-viewer: "secret/data/zona3/viewer"
+    spec:
+      serviceAccountName: perito-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: alert-viewer
+          image: lab-forence/alert-viewer:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/viewer
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8402 \
+                --ssl-keyfile /tls/alert-viewer.key \
+                --ssl-certfile /tls/alert-viewer.crt
+          ports:
+            - containerPort: 8402
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: AUTH_SERVICE_URL
+              value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
+            - name: RESULTS_MOUNT
+              value: /mnt/results
+            - name: AUDIT_SERVICE_URL
+              value: "https://audit-zona3.lab-zona3.svc.cluster.local:8405"
+          volumeMounts:
+            - name: results-store
+              mountPath: /mnt/results
+              readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+      volumes:
+        - name: results-store
+          persistentVolumeClaim:
+            claimName: results-pvc
+            readOnly: true
+        - name: tls
+          secret:
+            secretName: alert-viewer-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-viewer
+  namespace: lab-zona3
+spec:
+  selector:
+    app: alert-viewer
+  ports:
+    - port: 8402
+      name: https
+
+---
+# Report API — descarga reportes PDF firmados (solo lectura)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-api
+  namespace: lab-zona3
+  labels:
+    app: report-api
+    tier: perito
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-api
+  template:
+    metadata:
+      labels:
+        app: report-api
+        tier: perito
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "perito-service"
+        vault.hashicorp.com/agent-inject-secret-reports: "secret/data/zona3/reports"
+    spec:
+      serviceAccountName: perito-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: report-api
+          image: lab-forence/report-api:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/reports
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8403 \
+                --ssl-keyfile /tls/report-api.key \
+                --ssl-certfile /tls/report-api.crt
+          ports:
+            - containerPort: 8403
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: AUTH_SERVICE_URL
+              value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
+            - name: RESULTS_MOUNT
+              value: /mnt/results
+            # Solo perito_senior y supervisor pueden descargar reportes completos
+            - name: DOWNLOAD_ROLES
+              value: "perito_senior,supervisor"
+          volumeMounts:
+            - name: results-store
+              mountPath: /mnt/results
+              readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+      volumes:
+        - name: results-store
+          persistentVolumeClaim:
+            claimName: results-pvc
+            readOnly: true
+        - name: tls
+          secret:
+            secretName: report-api-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: report-api
+  namespace: lab-zona3
+spec:
+  selector:
+    app: report-api
+  ports:
+    - port: 8403
+      name: https
+
+---
+# PVC de resultados en Zona 3 — montado read-only por todos los servicios de perito
+# El disco físico con resultados encriptados se monta aquí tras transfer-results.sh
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: results-pvc
+  namespace: lab-zona3
+spec:
+  accessModes: ["ReadOnlyMany"]
+  storageClassName: nas1-evidence
+  resources:
+    requests:
+      storage: 100Gi
+
+---
+# Audit Zona 3 — log WORM de todas las acciones del perito
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-zona3
+  namespace: lab-zona3
+  labels:
+    app: audit-zona3
+    tier: core
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: audit-zona3
+  template:
+    metadata:
+      labels:
+        app: audit-zona3
+        tier: core
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "perito-service"
+        vault.hashicorp.com/agent-inject-secret-audit3: "secret/data/zona3/audit"
+    spec:
+      serviceAccountName: perito-service
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: audit-zona3
+          image: lab-forence/audit-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/audit3
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8405 \
+                --ssl-keyfile /tls/audit-zona3.key \
+                --ssl-certfile /tls/audit-zona3.crt
+          ports:
+            - containerPort: 8405
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: AUDIT_LOG_PATH
+              value: /worm/audit-zona3.jsonl
+            - name: AUDIT_HASH_CHAIN
+              value: "true"
+            - name: AUDIT_HASH_ALGORITHM
+              value: SHA3-256
+            - name: ZONE
+              value: zona3
+          volumeMounts:
+            - name: worm-audit-zona3
+              mountPath: /worm
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+      volumes:
+        - name: worm-audit-zona3
+          persistentVolumeClaim:
+            claimName: audit-zona3-worm-pvc
+        - name: tls
+          secret:
+            secretName: audit-zona3-tls
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: audit-zona3-worm-pvc
+  namespace: lab-zona3
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: worm-logs
+  resources:
+    requests:
+      storage: 20Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-zona3
+  namespace: lab-zona3
+spec:
+  selector:
+    app: audit-zona3
+  ports:
+    - port: 8405
+      name: https

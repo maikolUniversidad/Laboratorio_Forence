@@ -1,0 +1,85 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+bases:
+  - ../../base
+  - ../../zona1
+  - ../../zona3
+
+# Dev: réplicas mínimas, sin GPU, recursos reducidos
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+
+  # Eliminar nodeSelector de GPU en dev — no todos tienen L40S
+  - target:
+      kind: Deployment
+      labelSelector: "tier=specialized"
+    patch: |-
+      - op: remove
+        path: /spec/template/spec/nodeSelector
+
+  - target:
+      kind: Deployment
+      labelSelector: "tier=specialized"
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/nvidia.com~1gpu
+        value: "0"
+
+  # ResourceQuotas reducidas en dev
+  - target:
+      kind: ResourceQuota
+      name: zona1-quota
+    patch: |-
+      - op: replace
+        path: /spec/hard/requests.cpu
+        value: "8"
+      - op: replace
+        path: /spec/hard/requests.memory
+        value: "32Gi"
+      - op: replace
+        path: /spec/hard/requests.nvidia.com~1gpu
+        value: "0"
+      - op: replace
+        path: /spec/hard/pods
+        value: "20"
+
+  # HPA mínimo en dev
+  - target:
+      kind: HorizontalPodAutoscaler
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+
+commonLabels:
+  environment: dev
+  track: dev
+
+images:
+  - name: lab-forence/auth-service
+    newTag: dev
+  - name: lab-forence/audit-service
+    newTag: dev
+  - name: lab-forence/orchestrator
+    newTag: dev
+  - name: lab-forence/agent-runtime
+    newTag: dev
+  - name: lab-forence/ingestion-service
+    newTag: dev
+  - name: lab-forence/correlation-service
+    newTag: dev
+  - name: lab-forence/secop-analysis
+    newTag: dev
+  - name: lab-forence/forensic-digital
+    newTag: dev
+  - name: lab-forence/multi-case
+    newTag: dev

@@ -1,0 +1,44 @@
+---
+# Zona 1: laboratorio air-gap — procesamiento de evidencia y modelos IA
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-zona1
+  labels:
+    zone: zona1
+    security.lab/level: air-gap
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+
+---
+# Zona 3: servidor del perito — solo resultados, nunca evidencia
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-zona3
+  labels:
+    zone: zona3
+    security.lab/level: controlled
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+
+---
+# Infra: Vault, cert-manager, monitoring — servicios de plataforma
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-infra
+  labels:
+    zone: infra
+    pod-security.kubernetes.io/enforce: baseline
+
+---
+# Monitoring: Prometheus + Grafana — solo lectura interna
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-monitoring
+  labels:
+    zone: monitoring
+    pod-security.kubernetes.io/enforce: baseline

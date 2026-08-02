@@ -1,0 +1,48 @@
+---
+# NAS 1 — evidencia activa (laboratorio, alta velocidad)
+# Requiere NFS provisioner o TopoLVM configurado en el cluster
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nas1-evidence
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+provisioner: nfs.csi.k8s.io          # o local.path.provisioner para on-prem
+reclaimPolicy: Retain                  # NUNCA borrar automáticamente evidencia
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  server: "192.168.10.100"            # IP del NAS 1
+  share: "/volume1/lab-evidence"
+  mountOptions: "vers=4.1,sec=krb5p"  # NFS con Kerberos (cifrado en tránsito)
+
+---
+# SSD NVMe — bases de datos y vectores (alta E/S)
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nvme-fast
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: rancher.io/local-path    # o openebs, longhorn, etc.
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  nodePath: "/mnt/nvme"               # SSD NVMe U.2 15.36 TB por nodo
+
+---
+# Logs WORM — append-only, sin posibilidad de borrado por software
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: worm-logs
+provisioner: nfs.csi.k8s.io
+reclaimPolicy: Retain
+allowVolumeExpansion: false           # WORM: sin expansión dinámica
+volumeBindingMode: Immediate
+parameters:
+  server: "192.168.10.100"
+  share: "/volume1/lab-audit-worm"
+  csi.storage.k8s.io/provisioner-secret-name: nfs-secret
+  csi.storage.k8s.io/provisioner-secret-namespace: lab-infra

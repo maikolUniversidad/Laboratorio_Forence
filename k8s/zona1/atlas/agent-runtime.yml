@@ -1,0 +1,117 @@
+---
+# Agent Runtime — ejecuta agentes especializados del ciclo Atlas
+# Recibe tareas del orchestrator y llama a los servicios de pipeline
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-runtime
+  namespace: lab-zona1
+  labels:
+    app: agent-runtime
+    tier: atlas
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: agent-runtime
+  template:
+    metadata:
+      labels:
+        app: agent-runtime
+        tier: atlas
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-runtime: "secret/data/lab-services/agent-runtime"
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: agent-runtime
+          image: lab-forence/agent-runtime:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/runtime
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8101 \
+                --ssl-keyfile /tls/agent-runtime.key \
+                --ssl-certfile /tls/agent-runtime.crt
+          ports:
+            - containerPort: 8101
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: ORCHESTRATOR_URL
+              value: "https://orchestrator.lab-zona1.svc.cluster.local:8100"
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: agent-runtime
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8101
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: agent-runtime-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-runtime
+  namespace: lab-zona1
+spec:
+  selector:
+    app: agent-runtime
+  ports:
+    - port: 8101
+      name: https
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: agent-runtime-hpa
+  namespace: lab-zona1
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: agent-runtime
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

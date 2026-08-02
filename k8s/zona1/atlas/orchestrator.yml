@@ -1,0 +1,129 @@
+---
+# Atlas Director General — orquestador central del ciclo cognitivo
+# Comprende → Planifica → Asigna → Integra → Controla → Rinde cuentas
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+  namespace: lab-zona1
+  labels:
+    app: orchestrator
+    tier: atlas
+spec:
+  replicas: 1   # estado del ciclo en memoria — expandir a 2 con Redis lock
+  selector:
+    matchLabels:
+      app: orchestrator
+  template:
+    metadata:
+      labels:
+        app: orchestrator
+        tier: atlas
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-orch: "secret/data/lab-services/orchestrator"
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: orchestrator
+          image: lab-forence/orchestrator:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/orch
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8100 \
+                --ssl-keyfile /tls/orchestrator.key \
+                --ssl-certfile /tls/orchestrator.crt
+          ports:
+            - containerPort: 8100
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LLM_PROVIDER
+              value: ollama
+            - name: LLM_MODEL_ORCHESTRATOR
+              value: llama3.1:70b
+            - name: LLM_URL
+              value: "https://ollama.lab-zona1.svc.cluster.local:11434"
+            - name: AUTH_SERVICE_URL
+              value: "https://auth-service.lab-zona1.svc.cluster.local:8000"
+            - name: AUDIT_SERVICE_URL
+              value: "https://audit-service.lab-zona1.svc.cluster.local:8001"
+            - name: POLICY_ENGINE_URL
+              value: "https://policy-engine.lab-zona1.svc.cluster.local:8181"
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: HUMAN_IN_THE_LOOP
+              value: "true"
+            - name: XAI_REQUIRED
+              value: "true"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "8Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8100
+              scheme: HTTPS
+            initialDelaySeconds: 15
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: orchestrator-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orchestrator
+  namespace: lab-zona1
+spec:
+  selector:
+    app: orchestrator
+  ports:
+    - port: 8100
+      name: https
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: orchestrator-hpa
+  namespace: lab-zona1
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: orchestrator
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75

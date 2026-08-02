@@ -1,0 +1,139 @@
+---
+# Vault — gestión de secretos, PKI y Transit AES-256
+# StatefulSet: necesita identidad estable para unseal y cluster
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vault
+  namespace: lab-zona1
+  labels:
+    app: vault
+    tier: infra
+    security.lab/critical: "true"
+spec:
+  serviceName: vault-headless
+  replicas: 1      # single-node en MVP; escalar a 3 en prod con Raft
+  selector:
+    matchLabels:
+      app: vault
+  template:
+    metadata:
+      labels:
+        app: vault
+        tier: infra
+        metrics: "true"
+    spec:
+      serviceAccountName: vault-auth
+      priorityClassName: lab-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: vault
+          image: hashicorp/vault:1.17
+          args: ["server", "-config=/vault/config/vault.hcl"]
+          ports:
+            - name: api
+              containerPort: 8200
+            - name: cluster
+              containerPort: 8201
+            - name: metrics
+              containerPort: 9090
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              add: ["IPC_LOCK"]   # necesario para evitar que secretos lleguen a swap
+              drop: ["ALL"]
+          env:
+            - name: VAULT_ADDR
+              value: "https://127.0.0.1:8200"
+            - name: VAULT_API_ADDR
+              value: "https://vault.lab-zona1.svc.cluster.local:8200"
+            - name: VAULT_CLUSTER_ADDR
+              value: "https://vault.lab-zona1.svc.cluster.local:8201"
+          volumeMounts:
+            - name: vault-data
+              mountPath: /vault/data
+            - name: vault-config
+              mountPath: /vault/config
+              readOnly: true
+            - name: tls
+              mountPath: /vault/tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1"
+              memory: "2Gi"
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true
+              port: 8200
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true
+              port: 8200
+              scheme: HTTPS
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: vault-config
+          configMap:
+            name: vault-config
+        - name: tls
+          secret:
+            secretName: vault-tls
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: vault-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nvme-fast
+        resources:
+          requests:
+            storage: 50Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault
+  namespace: lab-zona1
+  labels:
+    app: vault
+spec:
+  selector:
+    app: vault
+  ports:
+    - name: api
+      port: 8200
+      targetPort: 8200
+    - name: cluster
+      port: 8201
+      targetPort: 8201
+  clusterIP: None   # headless — vault se conecta por nombre de pod
+
+---
+# PodDisruptionBudget: Vault nunca puede estar 0 réplicas
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vault-pdb
+  namespace: lab-zona1
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: vault

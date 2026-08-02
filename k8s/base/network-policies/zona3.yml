@@ -1,0 +1,94 @@
+---
+# DENY ALL por defecto — Zona 3
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: lab-zona3
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# Solo el gateway (nginx-waf) puede recibir tráfico exterior
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-ingress
+  namespace: lab-zona3
+spec:
+  podSelector:
+    matchLabels:
+      app: nginx-waf
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: 443
+          protocol: TCP
+
+---
+# Tráfico interno Zona 3 libre entre sus propios pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-zona3-internal
+  namespace: lab-zona3
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona3
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona3
+    - ports:
+        - port: 53
+          protocol: UDP
+
+---
+# Zona 3 puede consultar Vault para descifrar resultados
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-vault-egress-zona3
+  namespace: lab-zona3
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              zone: infra
+      ports:
+        - port: 8200
+
+---
+# CRÍTICO: Zona 3 NUNCA puede hablar con Zona 1 por red
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-zona1-egress
+  namespace: lab-zona3
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - key: zone
+                operator: NotIn
+                values: ["zona1"]

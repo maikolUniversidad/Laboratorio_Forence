@@ -1,0 +1,103 @@
+---
+# DENY ALL por defecto — Zona 1
+# Todo el tráfico está bloqueado salvo lo que se permite explícitamente.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: lab-zona1
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# Permite tráfico entre pods del mismo namespace (Zona 1)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-zona1-internal
+  namespace: lab-zona1
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona1
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona1
+    # DNS interno del cluster
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+
+---
+# Permite que Prometheus (monitoring) raspe métricas de Zona 1
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring-scrape
+  namespace: lab-zona1
+spec:
+  podSelector:
+    matchLabels:
+      metrics: "true"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              zone: monitoring
+      ports:
+        - port: 9090   # puerto de métricas
+
+---
+# Permite que Vault (infra) sea consultado por pods de Zona 1
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-vault-egress
+  namespace: lab-zona1
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              zone: infra
+      ports:
+        - port: 8200   # Vault API
+        - port: 8201   # Vault cluster
+
+---
+# CRÍTICO: Zona 1 NUNCA puede hablar con Zona 3 por red
+# La transferencia es siempre física (disco cifrado)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-zona3-egress
+  namespace: lab-zona1
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - key: zone
+                operator: NotIn
+                values: ["zona3"]

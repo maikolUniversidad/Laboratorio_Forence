@@ -1,0 +1,3 @@
+-r ../../../shared/requirements-base.txt
+# El índice léxico y el chunker son stdlib puro a propósito: el G-Brain debe
+# arrancar aunque Qdrant, Neo4j y el modelo de embeddings estén caídos.

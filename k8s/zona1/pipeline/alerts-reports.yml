@@ -1,0 +1,224 @@
+---
+# Alert Service — genera alertas con cita obligatoria de evidencia_id + hash
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-service
+  namespace: lab-zona1
+  labels:
+    app: alert-service
+    tier: pipeline
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: alert-service
+  template:
+    metadata:
+      labels:
+        app: alert-service
+        tier: pipeline
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-alert: "secret/data/lab-services/alert"
+    spec:
+      serviceAccountName: lab-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: alert-service
+          image: lab-forence/alert-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/alert
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8204 \
+                --ssl-keyfile /tls/alert-service.key \
+                --ssl-certfile /tls/alert-service.crt
+          ports:
+            - containerPort: 8204
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: alert-service
+            - name: DB_URL
+              value: "postgresql://alert_user@postgres.lab-zona1.svc.cluster.local:5432/forense_lab"
+            - name: AUDIT_SERVICE_URL
+              value: "https://audit-service.lab-zona1.svc.cluster.local:8001"
+            # Toda alerta comienza en PENDING — el perito valida
+            - name: DEFAULT_ALERT_STATUS
+              value: PENDING
+            - name: EVIDENCE_CITATION_REQUIRED
+              value: "true"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8204
+              scheme: HTTPS
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: tls
+          secret:
+            secretName: alert-service-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: alert-service
+  ports:
+    - port: 8204
+      name: https
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: alert-service-hpa
+  namespace: lab-zona1
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: alert-service
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+
+---
+# Report Service — genera reportes PDF firmables con GPU para análisis multimedia
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-service
+  namespace: lab-zona1
+  labels:
+    app: report-service
+    tier: pipeline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-service
+  template:
+    metadata:
+      labels:
+        app: report-service
+        tier: pipeline
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-report: "secret/data/lab-services/report"
+    spec:
+      serviceAccountName: lab-service
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: report-service
+          image: lab-forence/report-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/report
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8205 \
+                --ssl-keyfile /tls/report-service.key \
+                --ssl-certfile /tls/report-service.crt
+          ports:
+            - containerPort: 8205
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false   # genera PDF en /tmp
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: VAULT_ADDR
+              value: "https://vault.lab-zona1.svc.cluster.local:8200"
+            - name: RESULTS_ENCRYPTION_KEY
+              value: results-key
+            - name: OUTPUT_PATH
+              value: /tmp/reports
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "2"
+              memory: "8Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: "32Gi"
+              nvidia.com/gpu: "1"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8205
+              scheme: HTTPS
+            initialDelaySeconds: 20
+            periodSeconds: 15
+      volumes:
+        - name: tls
+          secret:
+            secretName: report-service-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 10Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: report-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: report-service
+  ports:
+    - port: 8205
+      name: https

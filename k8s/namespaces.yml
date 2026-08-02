@@ -1,0 +1,80 @@
+---
+# Namespace para Zona 1 — Laboratorio
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-zona1
+  labels:
+    zone: zona1
+    security-level: "air-gap"
+  annotations:
+    description: "Laboratorio forense — red interna aislada"
+
+---
+# NetworkPolicy: Zona 1 solo habla consigo misma
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zona1-isolation
+  namespace: lab-zona1
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona1
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona1
+    # DNS interno
+    - ports:
+        - port: 53
+          protocol: UDP
+
+---
+# Namespace para Zona 3 — Servidor del Perito
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-zona3
+  labels:
+    zone: zona3
+    security-level: "controlled"
+  annotations:
+    description: "Servidor del perito — solo resultados, sin evidencia"
+
+---
+# NetworkPolicy: Zona 3 no habla con Zona 1 (air-gap)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zona3-isolation
+  namespace: lab-zona3
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona3
+    # Solo el gateway puede recibir tráfico externo (puerto 443)
+    - from: []
+      ports:
+        - port: 443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona3
+    - ports:
+        - port: 53
+          protocol: UDP

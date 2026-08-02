@@ -1,0 +1,228 @@
+---
+# Enrichment Service — análisis de entidades, OCR, extracción de texto con GPU
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: enrichment-service
+  namespace: lab-zona1
+  labels:
+    app: enrichment-service
+    tier: pipeline
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: enrichment-service
+  template:
+    metadata:
+      labels:
+        app: enrichment-service
+        tier: pipeline
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-enrich: "secret/data/lab-services/enrichment"
+    spec:
+      serviceAccountName: lab-service
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: enrichment-service
+          image: lab-forence/enrichment-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/enrich
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8202 \
+                --ssl-keyfile /tls/enrichment-service.key \
+                --ssl-certfile /tls/enrichment-service.crt
+          ports:
+            - containerPort: 8202
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: enrichment
+            - name: LLM_URL
+              value: "https://ollama.lab-zona1.svc.cluster.local:11434"
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "2"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: "32Gi"
+              nvidia.com/gpu: "1"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8202
+              scheme: HTTPS
+            initialDelaySeconds: 30
+            periodSeconds: 15
+      volumes:
+        - name: tls
+          secret:
+            secretName: enrichment-service-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: enrichment-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: enrichment-service
+  ports:
+    - port: 8202
+      name: https
+
+---
+# Correlation Service — búsqueda semántica Qdrant + grafo Neo4j multi-caso
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: correlation-service
+  namespace: lab-zona1
+  labels:
+    app: correlation-service
+    tier: pipeline
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: correlation-service
+  template:
+    metadata:
+      labels:
+        app: correlation-service
+        tier: pipeline
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-corr: "secret/data/lab-services/correlation"
+    spec:
+      serviceAccountName: lab-service
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      containers:
+        - name: correlation-service
+          image: lab-forence/correlation-service:latest
+          command:
+            - sh
+            - -c
+            - |
+              source /vault/secrets/corr
+              exec uvicorn app.main:app --host 0.0.0.0 --port 8203 \
+                --ssl-keyfile /tls/correlation-service.key \
+                --ssl-certfile /tls/correlation-service.crt
+          ports:
+            - containerPort: 8203
+              name: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: QDRANT_URL
+              value: "https://qdrant.lab-zona1.svc.cluster.local:6333"
+            - name: NEO4J_URL
+              value: "bolt://neo4j.lab-zona1.svc.cluster.local:7687"
+            - name: EMBEDDING_MODEL
+              value: nomic-embed-text-v1
+            - name: EMBEDDING_DIM
+              value: "768"
+            - name: SIMILARITY_THRESHOLD
+              value: "0.75"
+            - name: KAFKA_BROKERS
+              value: "kafka.lab-zona1.svc.cluster.local:9093"
+            - name: KAFKA_GROUP_ID
+              value: correlation
+          volumeMounts:
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "2"
+              memory: "16Gi"
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: "48Gi"
+              nvidia.com/gpu: "1"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8203
+              scheme: HTTPS
+            initialDelaySeconds: 30
+            periodSeconds: 15
+      volumes:
+        - name: tls
+          secret:
+            secretName: correlation-service-tls
+        - name: tmp
+          emptyDir: {}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: correlation-service
+  namespace: lab-zona1
+spec:
+  selector:
+    app: correlation-service
+  ports:
+    - port: 8203
+      name: https
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: correlation-service-hpa
+  namespace: lab-zona1
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: correlation-service
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

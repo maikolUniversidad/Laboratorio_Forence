@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: lab-zona1
+
+resources:
+  # Infraestructura base (stateful)
+  - infra/vault.yml
+  - infra/postgres.yml
+  - infra/minio.yml
+  - infra/kafka.yml
+  - infra/redis.yml
+  - infra/qdrant.yml       # contiene Qdrant + Neo4j
+
+  # Servicios core (seguridad y auditoría)
+  - core/auth-service.yml
+  - core/audit-service.yml
+  - core/policy-engine.yml
+
+  # ATLAS OS — ciclo cognitivo
+  - atlas/orchestrator.yml
+  - atlas/agent-runtime.yml
+  - atlas/memory-knowledge.yml   # Memory Service + Knowledge Service
+
+  # Pipeline de análisis
+  - pipeline/ingestion-normalization.yml   # Ingestion + Normalization
+  - pipeline/enrichment-correlation.yml   # Enrichment (GPU) + Correlation (GPU)
+  - pipeline/alerts-reports.yml           # Alert Service + Report Service (GPU)
+
+  # Análisis especializado (GPU intensivo)
+  - specialized/forensic-secop-multicase.yml   # Forensic + SECOP + Multi-Case
+
+commonLabels:
+  zone: zona1
+  managed-by: kustomize
+  project: lab-forense-digital

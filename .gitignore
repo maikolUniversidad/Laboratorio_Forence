@@ -1,0 +1,63 @@
+# =============================================================================
+# CRÍTICO: Estos archivos NUNCA deben estar en el repositorio.
+# =============================================================================
+
+# Secretos y claves
+secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*_private*
+jwt_private*
+transfer-key.bin
+
+# Variables de entorno reales
+.env.zona1
+.env.zona3
+.env.local
+.env.production
+.env
+
+# Certificados (los .crt de ejemplo sí pueden ir, los reales no)
+infrastructure/tls/*.crt
+infrastructure/tls/*.key
+infrastructure/tls/zona3/
+
+# Evidencia y datos del caso (NUNCA en git)
+/mnt/
+evidence/
+*.ufdr
+*.img
+*.dd
+
+# Logs de auditoría
+/var/lib/audit/
+
+# Cache y temporales de Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Configuración local de herramientas (rutas absolutas de cada máquina)
+.claude/settings.local.json
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db

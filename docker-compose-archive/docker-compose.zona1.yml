@@ -1,0 +1,546 @@
+version: "3.9"
+
+# =============================================================================
+# ZONA 1 — LABORATORIO (air-gap)
+# Red interna aislada. NUNCA exponer puertos al exterior.
+# Evidencia cifrada en reposo (AES-256). Logs WORM immutables.
+# =============================================================================
+
+x-common: &common
+  restart: unless-stopped
+  networks:
+    - lab-internal
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "50m"
+      max-file: "10"
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  tmpfs:
+    - /tmp:noexec,nosuid,size=128m
+
+x-python-service: &python-service
+  <<: *common
+  build:
+    context: .
+    dockerfile: shared/Dockerfile.python
+  env_file:
+    - .env.zona1
+
+# ── INFRAESTRUCTURA BASE ──────────────────────────────────────────────────────
+
+services:
+
+  # HashiCorp Vault — gestión centralizada de secretos
+  vault:
+    <<: *common
+    image: hashicorp/vault:1.17
+    container_name: lab-vault
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - vault-data:/vault/data:rw
+      - ./infrastructure/vault/vault.hcl:/vault/config/vault.hcl:ro
+      - ./infrastructure/vault/policies:/vault/policies:ro
+    environment:
+      VAULT_ADDR: "http://0.0.0.0:8200"
+      VAULT_API_ADDR: "http://vault:8200"
+    command: vault server -config=/vault/config/vault.hcl
+    healthcheck:
+      test: ["CMD", "vault", "status", "-address=http://127.0.0.1:8200"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL cifrado — metadata de casos, cadena de custodia
+  postgres:
+    <<: *common
+    image: postgres:16-alpine
+    container_name: lab-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-forense_lab}
+      POSTGRES_USER_FILE: /run/secrets/pg_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data:rw
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    secrets:
+      - pg_user
+      - pg_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$(cat /run/secrets/pg_user)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis — caché de sesiones y cola de trabajos cortos
+  redis:
+    <<: *common
+    image: redis:7-alpine
+    container_name: lab-redis
+    command: >
+      redis-server
+      --requirepass-envvar REDIS_PASSWORD
+      --tls-port 6380
+      --port 0
+      --tls-cert-file /tls/redis.crt
+      --tls-key-file /tls/redis.key
+      --tls-ca-cert-file /tls/ca.crt
+    volumes:
+      - redis-data:/data:rw
+      - ./infrastructure/tls:/tls:ro
+    environment:
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+    secrets:
+      - redis_password
+
+  # MinIO — almacenamiento de evidencia cifrada (S3-compatible)
+  minio:
+    <<: *common
+    image: minio/minio:latest
+    container_name: lab-minio
+    command: server /data --console-address ":9001" --certs-dir /tls
+    environment:
+      MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+      MINIO_KMS_SECRET_KEY_FILE: /run/secrets/minio_kms_key
+    volumes:
+      - evidence-data:/data:rw
+      - ./infrastructure/tls:/tls:ro
+    secrets:
+      - minio_root_user
+      - minio_root_password
+      - minio_kms_key
+
+  # Kafka — bus de mensajes para pipeline de evidencia y auditoría
+  zookeeper:
+    <<: *common
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: lab-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper-data:/var/lib/zookeeper/data:rw
+      - zookeeper-log:/var/lib/zookeeper/log:rw
+
+  kafka:
+    <<: *common
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: lab-kafka
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: SSL://kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: SSL:SSL
+      KAFKA_SSL_KEYSTORE_LOCATION: /tls/kafka.keystore.jks
+      KAFKA_SSL_KEYSTORE_PASSWORD_FILE: /run/secrets/kafka_keystore_pass
+      KAFKA_SSL_TRUSTSTORE_LOCATION: /tls/kafka.truststore.jks
+      KAFKA_SSL_TRUSTSTORE_PASSWORD_FILE: /run/secrets/kafka_truststore_pass
+      KAFKA_SSL_CLIENT_AUTH: required
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    volumes:
+      - kafka-data:/var/lib/kafka/data:rw
+      - ./infrastructure/tls:/tls:ro
+    secrets:
+      - kafka_keystore_pass
+      - kafka_truststore_pass
+
+  # Qdrant — vector store para búsqueda semántica
+  qdrant:
+    <<: *common
+    image: qdrant/qdrant:v1.9.0
+    container_name: lab-qdrant
+    environment:
+      QDRANT__SERVICE__API_KEY_FILE: /run/secrets/qdrant_api_key
+      QDRANT__SERVICE__ENABLE_TLS: "true"
+      QDRANT__TLS__CERT: /tls/qdrant.crt
+      QDRANT__TLS__KEY: /tls/qdrant.key
+    volumes:
+      - qdrant-data:/qdrant/storage:rw
+      - ./infrastructure/tls:/tls:ro
+    secrets:
+      - qdrant_api_key
+
+  # Neo4j — grafo de conocimiento (red de contactos, casos)
+  neo4j:
+    <<: *common
+    image: neo4j:5.19-enterprise
+    container_name: lab-neo4j
+    environment:
+      NEO4J_AUTH_FILE: /run/secrets/neo4j_auth
+      NEO4J_PLUGINS: '["apoc", "graph-data-science"]'
+      NEO4J_dbms_ssl_policy_bolt_enabled: "true"
+      NEO4J_dbms_ssl_policy_https_enabled: "true"
+      NEO4J_dbms_ssl_policy_bolt_base__directory: /tls
+      NEO4J_dbms_ssl_policy_https_base__directory: /tls
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*,gds.*
+    volumes:
+      - neo4j-data:/data:rw
+      - neo4j-logs:/logs:rw
+      - ./infrastructure/tls:/tls:ro
+    secrets:
+      - neo4j_auth
+
+  # ── SERVICIOS CORE ──────────────────────────────────────────────────────────
+
+  auth-service:
+    <<: *python-service
+    container_name: lab-auth
+    build:
+      context: services/core/auth-service
+    environment:
+      SERVICE_NAME: auth-service
+      PORT: "8001"
+      VAULT_ADDR: http://vault:8200
+    depends_on:
+      vault: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  audit-service:
+    <<: *python-service
+    container_name: lab-audit
+    build:
+      context: services/core/audit-service
+    environment:
+      SERVICE_NAME: audit-service
+      PORT: "8002"
+    depends_on:
+      kafka: { condition: service_started }
+      postgres: { condition: service_healthy }
+
+  policy-engine:
+    <<: *python-service
+    container_name: lab-policy
+    build:
+      context: services/core/policy-engine
+    environment:
+      SERVICE_NAME: policy-engine
+      PORT: "8003"
+      VAULT_ADDR: http://vault:8200
+    depends_on:
+      vault: { condition: service_healthy }
+
+  # ── ATLAS OS ────────────────────────────────────────────────────────────────
+
+  atlas-orchestrator:
+    <<: *python-service
+    container_name: lab-atlas
+    build:
+      context: services/atlas/orchestrator
+    environment:
+      SERVICE_NAME: atlas-orchestrator
+      PORT: "8010"
+      AUTH_SERVICE_URL: http://auth-service:8001
+      POLICY_ENGINE_URL: http://policy-engine:8003
+      AUDIT_SERVICE_URL: http://audit-service:8002
+    depends_on:
+      - auth-service
+      - policy-engine
+      - audit-service
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 8G
+
+  agent-runtime:
+    <<: *python-service
+    container_name: lab-agent-runtime
+    build:
+      context: services/atlas/agent-runtime
+    environment:
+      SERVICE_NAME: agent-runtime
+      PORT: "8011"
+      ORCHESTRATOR_URL: http://atlas-orchestrator:8010
+    depends_on:
+      - atlas-orchestrator
+
+  memory-service:
+    <<: *python-service
+    container_name: lab-memory
+    build:
+      context: services/atlas/memory-service
+    environment:
+      SERVICE_NAME: memory-service
+      PORT: "8012"
+      REDIS_URL: rediss://redis:6380
+      POSTGRES_URL: postgresql://postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  knowledge-service:
+    <<: *python-service
+    container_name: lab-knowledge
+    build:
+      context: services/atlas/knowledge-service
+    environment:
+      SERVICE_NAME: knowledge-service
+      PORT: "8013"
+      QDRANT_URL: https://qdrant:6333
+      NEO4J_URL: bolt://neo4j:7687
+    depends_on:
+      - qdrant
+      - neo4j
+
+  # ── PIPELINE DE ANÁLISIS ────────────────────────────────────────────────────
+
+  ingestion-service:
+    <<: *python-service
+    container_name: lab-ingestion
+    build:
+      context: services/pipeline/ingestion-service
+    environment:
+      SERVICE_NAME: ingestion-service
+      PORT: "8020"
+      MINIO_URL: https://minio:9000
+      KAFKA_BROKERS: kafka:9093
+      AUDIT_SERVICE_URL: http://audit-service:8002
+    depends_on:
+      - minio
+      - kafka
+      - audit-service
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 4G
+
+  normalization-service:
+    <<: *python-service
+    container_name: lab-normalization
+    build:
+      context: services/pipeline/normalization-service
+    environment:
+      SERVICE_NAME: normalization-service
+      PORT: "8021"
+      KAFKA_BROKERS: kafka:9093
+
+  enrichment-service:
+    <<: *python-service
+    container_name: lab-enrichment
+    build:
+      context: services/pipeline/enrichment-service
+    environment:
+      SERVICE_NAME: enrichment-service
+      PORT: "8022"
+      KNOWLEDGE_SERVICE_URL: http://knowledge-service:8013
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 16G  # NER y embeddings requieren GPU/RAM
+
+  correlation-service:
+    <<: *python-service
+    container_name: lab-correlation
+    build:
+      context: services/pipeline/correlation-service
+    environment:
+      SERVICE_NAME: correlation-service
+      PORT: "8023"
+      QDRANT_URL: https://qdrant:6333
+      NEO4J_URL: bolt://neo4j:7687
+    deploy:
+      resources:
+        limits:
+          cpus: "8"
+          memory: 32G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  alert-service:
+    <<: *python-service
+    container_name: lab-alerts
+    build:
+      context: services/pipeline/alert-service
+    environment:
+      SERVICE_NAME: alert-service
+      PORT: "8024"
+      KAFKA_BROKERS: kafka:9093
+      POSTGRES_URL: postgresql://postgres:5432/${POSTGRES_DB}
+
+  report-service:
+    <<: *python-service
+    container_name: lab-reports
+    build:
+      context: services/pipeline/report-service
+    environment:
+      SERVICE_NAME: report-service
+      PORT: "8025"
+      KNOWLEDGE_SERVICE_URL: http://knowledge-service:8013
+      MINIO_URL: https://minio:9000
+
+  # ── ANÁLISIS ESPECIALIZADO ─────────────────────────────────────────────────
+
+  forensic-digital-service:
+    <<: *python-service
+    container_name: lab-forensic
+    build:
+      context: services/specialized/forensic-digital
+    environment:
+      SERVICE_NAME: forensic-digital-service
+      PORT: "8030"
+      MINIO_URL: https://minio:9000
+      CORRELATION_SERVICE_URL: http://correlation-service:8023
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  secop-service:
+    <<: *python-service
+    container_name: lab-secop
+    build:
+      context: services/specialized/secop-analysis
+    environment:
+      SERVICE_NAME: secop-service
+      PORT: "8031"
+      KNOWLEDGE_SERVICE_URL: http://knowledge-service:8013
+      NEO4J_URL: bolt://neo4j:7687
+
+  multi-case-service:
+    <<: *python-service
+    container_name: lab-multicase
+    build:
+      context: services/specialized/multi-case
+    environment:
+      SERVICE_NAME: multi-case-service
+      PORT: "8032"
+      QDRANT_URL: https://qdrant:6333
+      NEO4J_URL: bolt://neo4j:7687
+    deploy:
+      resources:
+        limits:
+          cpus: "8"
+          memory: 64G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  # ── MONITOREO INTERNO ───────────────────────────────────────────────────────
+
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v2.52.0
+    container_name: lab-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.listen-address=:9090"
+      - "--web.enable-lifecycle"
+    volumes:
+      - prometheus-data:/prometheus:rw
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:10.4.2
+    container_name: lab-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD_FILE: /run/secrets/grafana_password
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /tls/grafana.crt
+      GF_SERVER_CERT_KEY: /tls/grafana.key
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana:rw
+      - ./infrastructure/tls:/tls:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    secrets:
+      - grafana_password
+    depends_on:
+      - prometheus
+
+networks:
+  lab-internal:
+    driver: bridge
+    internal: true  # sin acceso a internet
+    driver_opts:
+      com.docker.network.bridge.name: lab-br0
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+secrets:
+  pg_user:
+    file: ./secrets/pg_user.txt
+  pg_password:
+    file: ./secrets/pg_password.txt
+  redis_password:
+    file: ./secrets/redis_password.txt
+  minio_root_user:
+    file: ./secrets/minio_root_user.txt
+  minio_root_password:
+    file: ./secrets/minio_root_password.txt
+  minio_kms_key:
+    file: ./secrets/minio_kms_key.txt
+  kafka_keystore_pass:
+    file: ./secrets/kafka_keystore_pass.txt
+  kafka_truststore_pass:
+    file: ./secrets/kafka_truststore_pass.txt
+  qdrant_api_key:
+    file: ./secrets/qdrant_api_key.txt
+  neo4j_auth:
+    file: ./secrets/neo4j_auth.txt
+  grafana_password:
+    file: ./secrets/grafana_password.txt
+
+volumes:
+  vault-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/lab/vault
+  postgres-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /srv/lab/postgres
+  redis-data:
+    driver: local
+  evidence-data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/nas1/evidence   # NAS 1
+  qdrant-data:
+    driver: local
+  neo4j-data:
+    driver: local
+  neo4j-logs:
+    driver: local
+  kafka-data:
+    driver: local
+  zookeeper-data:
+    driver: local
+  zookeeper-log:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
