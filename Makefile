@@ -14,6 +14,8 @@ NS_ZONA3    := lab-zona3
 NS_INFRA    := lab-infra
 NS_MONITOR  := lab-monitoring
 
+.PHONY: deps-lock deps-sync deps-export deps-tree
+
 .PHONY: help init-secrets tls-gen vault-init vault-unseal vault-status \
         zona1-up zona1-down zona1-status zona1-restart \
         zona3-up zona3-down zona3-status \
@@ -26,6 +28,12 @@ help:
 	@echo ""
 	@echo "  Lab Forense Digital — Kubernetes"
 	@echo "  ================================="
+	@echo ""
+	@echo "  Dependencias (uv + lockfile):"
+	@echo "    make deps-sync        Instala el entorno tal como lo fija uv.lock"
+	@echo "    make deps-lock        Regenera uv.lock (REQUIERE RED - fuera de Zona 1)"
+	@echo "    make deps-export      Regenera los requirements*.txt desde el lock"
+	@echo "    make deps-tree        Arbol de dependencias resueltas"
 	@echo ""
 	@echo "  Setup inicial:"
 	@echo "    make tls-gen          Genera PKI completa (CA + certs por servicio)"
@@ -61,6 +69,50 @@ help:
 	@echo "    make transfer-results Empaqueta resultados cifrados AES-256-GCM para Zona 3"
 	@echo "    make test-security    Suite de pruebas de seguridad"
 	@echo ""
+
+# ── DEPENDENCIAS ───────────────────────────────────────────────────────────────────
+# uv.lock es la fuente de verdad de las dependencias (ADR 0008). Los
+# requirements*.txt se GENERAN desde el lock; no se editan a mano.
+
+# Sobrescribible: en maquinas donde uv no esta en el PATH, `make deps-sync UV="python -m uv"`.
+UV ?= uv
+
+deps-lock:
+	@echo "[DEPS] Regenerando uv.lock..."
+	@echo "[DEPS] AVISO: requiere red. Este comando NO se ejecuta dentro de Zona 1."
+	@$(UV) lock
+	@echo ""
+	@echo "[DEPS] Revisa el diff de uv.lock antes de commitear: un cambio no"
+	@echo "[DEPS] explicado en el arbol de dependencias es exactamente lo que"
+	@echo "[DEPS] hay que mirar con lupa en un sistema probatorio."
+
+deps-sync:
+	@echo "[DEPS] Instalando entorno desde uv.lock (sin re-resolver)..."
+	@$(UV) sync --frozen --all-groups
+
+deps-export: shared/requirements-base.txt
+
+# El fichero conserva su papel historico -los requirements.txt de cada servicio
+# lo encadenan con `-r`- pero pasa a derivarse del lock en lugar de ser una
+# fuente de verdad paralela que se desincroniza.
+#
+# Se exporta SIN hashes a proposito: pip exige que si un requirement lleva hash,
+# TODOS lo lleven, y los requirements.txt de servicio que lo encadenan no los
+# tienen. Los hashes entran cuando los Dockerfile migren a `uv sync` directo
+# (Bloque 7); hasta entonces la garantia de integridad vive en uv.lock.
+shared/requirements-base.txt: uv.lock pyproject.toml
+	@echo "[DEPS] Exportando dependencias base desde el lock..."
+	@printf '%s\n' \
+		'# GENERADO POR `make deps-export` - NO EDITAR A MANO.' \
+		'# La fuente de verdad es pyproject.toml + uv.lock (ver ADR 0008).' \
+		'# Cualquier cambio hecho aqui se pierde en la siguiente exportacion.' \
+		'' > $@.tmp
+	@$(UV) export --no-emit-project --no-default-groups --no-hashes >> $@.tmp
+	@mv $@.tmp $@
+	@echo "[DEPS] shared/requirements-base.txt regenerado."
+
+deps-tree:
+	@$(UV) tree
 
 # ── SETUP INICIAL ─────────────────────────────────────────────────────────────
 

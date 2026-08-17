@@ -1,0 +1,186 @@
+# =============================================================================
+# Laboratorio Forense Digital — dependencias del backend
+#
+# Fuente de verdad ÚNICA de las dependencias. Los requirements*.txt que siguen
+# existiendo se GENERAN desde aquí con `make deps-export`; no se editan a mano.
+# Ver docs/adr/0008-uv-lockfile.md.
+# =============================================================================
+
+[project]
+name = "lab-forense-digital"
+version = "0.1.0"
+description = "Backend del Laboratorio Forense Digital con IA — análisis pericial de casos de corrupción"
+readme = "README.md"
+
+# El repositorio se edita en Windows (3.14 local) pero se despliega en
+# contenedores Linux: shared/Dockerfile.python usa 3.11 y el recolector 3.12.
+# El rango cubre ambas imágenes sin obligar a tocarlas todavía; la unificación
+# a una sola versión es trabajo del Bloque 7, cuando se reorganicen los
+# desplegables. El tope excluye 3.13+ porque varias versiones fijadas aquí
+# (numpy 1.26, torch 2.5) no traen rueda para esos intérpretes.
+requires-python = ">=3.11,<3.13"
+
+# ── Base común ────────────────────────────────────────────────────────────────
+# Réplica exacta del esquema de shared/requirements-base.txt: lo que TODO
+# servicio Python necesita. `make deps-export` regenera ese fichero desde aquí,
+# de modo que los Dockerfile actuales siguen funcionando sin tocarlos y dejan de
+# ser una fuente de verdad paralela que se desincroniza.
+#
+# Las versiones se unificaron hacia arriba donde el repositorio y el recolector
+# de Zona 0 divergían (fastapi 0.111→0.115.5, pydantic 2.7.1→2.9.2,
+# httpx 0.27→0.28.1). No se eligió "la última disponible": se eligió una versión
+# concreta, ya presente en el sistema, y se congela en uv.lock.
+dependencies = [
+    "fastapi==0.115.5",
+    "uvicorn[standard]==0.32.1",
+    "pydantic==2.9.2",
+    "httpx==0.28.1",
+    "cryptography==42.0.8",
+    "PyJWT==2.8.0",
+    "prometheus-client==0.20.0",
+    "python-json-logger==2.0.7",
+    "structlog==24.1.0",
+]
+
+# El paquete raíz no se instala: es solo el contenedor del workspace. Los
+# módulos pasan a ser miembros del workspace en el Bloque 7, cuando exista
+# modules/ y cada uno tenga su propio pyproject.toml (ver ADR 0004).
+[tool.uv]
+package = false
+
+# Resolución acotada a la plataforma de despliegue real. Resolver también para
+# Windows y macOS metería en el lock ruedas de torch que nunca se instalan y
+# haría el lockfile frágil sin comprar nada: los contenedores son Linux x86_64.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+
+# =============================================================================
+# Grupos por desplegable (ADR 0004). Cada desplegable instala su grupo y SOLO
+# su grupo. Un grupo que se cuela donde no toca es una frontera de zona rota.
+# =============================================================================
+
+[dependency-groups]
+
+# ── Zona 0 — recoleccion ─────────────────────────────────────────────────────
+# ÚNICO grupo con salida a internet. Nada de esto puede acabar instalado en
+# Zona 1: es la regla inderogable nº5.
+#
+# Solo 1 de los 7 scrapers usa Selenium (datos_gov_scraper.py); los otros seis
+# hablan REST con requests. El import está protegido con try/except y degrada a
+# "modo solo API REST", así que selenium es funcionalmente opcional — pero se
+# declara porque sin él ese scraper pierde capacidad en silencio, y en este
+# sistema una capacidad que se pierde en silencio es un hallazgo que no se
+# produce sin que nadie se entere.
+recoleccion = [
+    "selenium==4.27.1",
+    "requests==2.32.3",
+    "APScheduler==3.10.4",
+]
+
+# ── Zona 1 — lab-core ────────────────────────────────────────────────────────
+lab-core = [
+    # API asíncrona nativa; Motor está EOL desde mayo 2026 (ADR 0006).
+    "pymongo>=4.9,<5",
+    "neo4j==5.20.0",
+    "minio==7.2.7",
+    # Cola de tareas: un caso tarda horas (ADR 0007).
+    # arq y redis se declaran por rango, no clavados: arq restringe redis por su
+    # cuenta (0.26 exige redis<5) y clavar ambos hace irresoluble el árbol. El
+    # lockfile es quien fija la versión exacta — que es justo su trabajo.
+    "arq>=0.26,<1",
+    "redis[hiredis]>=4.2,<6",
+    # Autenticación del perito: MFA y hash de contraseña.
+    "pyotp==2.9.0",
+    "bcrypt==4.1.3",
+    "python-multipart==0.0.9",
+
+    # ── Deuda declarada, no adoptada ─────────────────────────────────────────
+    # Estas tres las desplaza el ADR 0002 (MongoDB como base única) y se
+    # eliminan en el Bloque 6. Se declaran hoy porque el código vigente todavía
+    # las importa: quitarlas ahora dejaría `make deps-sync` produciendo un
+    # entorno donde los servicios actuales no arrancan.
+    "asyncpg==0.29.0",       # PostgreSQL → sustituido por MongoDB
+    "qdrant-client==1.9.1",  # Qdrant → sustituido por $vectorSearch
+    # python-jose está prácticamente sin mantenimiento y arrastra CVEs
+    # conocidas. PyJWT (en la base) ya cubre lo que auth-service usa de él.
+    # REVISAR en el Bloque 6: la sustitución es pequeña y merece la pena.
+    "python-jose[cryptography]==3.3.0",
+]
+
+# ── Zona 1 — gpu-worker ──────────────────────────────────────────────────────
+# Escala por GPU, no por peticiones: por eso es desplegable propio (ADR 0004).
+#
+# torch se fija a la rueda CPU por defecto de PyPI. La variante CUDA se instala
+# en la imagen del worker desde el índice de NVIDIA mirroreado en devpi, no
+# desde aquí: meter el índice CUDA en el lock ataría el lockfile a una versión
+# de driver concreta.
+gpu-worker = [
+    "sentence-transformers==3.3.1",
+    "torch==2.5.1",
+    "numpy==1.26.4",
+    "scikit-learn==1.5.0",
+    "arq>=0.26,<1",
+    "redis[hiredis]>=4.2,<6",
+    "pymongo>=4.9,<5",
+]
+
+# ── Zona 3 — portal-zona3 ────────────────────────────────────────────────────
+# Deliberadamente mínimo. El portal solo lee resultados y NUNCA evidencia; toda
+# dependencia que se añada aquí es superficie de ataque en la única zona
+# expuesta del sistema. Si algo parece hacer falta aquí, probablemente el
+# endpoint está mal ubicado.
+portal-zona3 = [
+    "pyotp==2.9.0",
+    "python-multipart==0.0.9",
+]
+
+# ── Parsing documental (extra opcional del chunker unificado) ────────────────
+# Bloque 4: shared/chunking/ conserva el núcleo stdlib puro y añade el parsing
+# como extra. El núcleo tiene que seguir arrancando sin nada de esto instalado
+# —el G-Brain debe levantar aunque Mongo y Neo4j estén caídos—, así que esto es
+# un grupo aparte y no una dependencia del núcleo.
+documentos = [
+    "pdfplumber==0.11.4",
+    "python-docx==1.1.2",
+    "openpyxl==3.1.5",
+]
+
+# ── docling: dependencia FANTASMA del recolector ─────────────────────────────
+# Se importa en 5 ficheros de Extraccion_LAB y NO está declarada en ninguno de
+# sus requirements.txt. El import está protegido con try/except, así que no
+# revienta: degrada en silencio a "chunker_basico". El resultado es que el
+# vectorizador docling, tal como está empaquetado hoy, NO PUEDE EJECUTARSE.
+#
+# Se declara aquí para que el problema deje de ser invisible. Su ubicación
+# definitiva está pendiente del Bloque 3, y hay una pregunta de diseño detrás:
+# vectorizar en Zona 0 significa que los vectores cruzan la frontera y que la
+# versión del modelo de embeddings queda repartida entre dos zonas, lo que
+# rompe la trazabilidad de reproducibilidad. Lo natural es que la
+# vectorización viva en el gpu-worker de Zona 1.
+docling = [
+    "docling>=2.14,<3",
+]
+
+# ── Desarrollo ───────────────────────────────────────────────────────────────
+# La suite real se monta en el Bloque 8; esto es el mínimo para que lint y
+# tests tengan dónde apoyarse desde ya.
+dev = [
+    "pytest==8.3.4",
+    "pytest-asyncio==0.25.0",
+    "ruff==0.8.4",
+]
+
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+# Arranque conservador a propósito: el código existente tiene buen nivel y no
+# quiero que el primer `ruff check` produzca mil hallazgos que nadie lee.
+# El conjunto se endurece en el Bloque 9, con CI que lo sostenga.
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
