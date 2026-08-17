@@ -5,6 +5,7 @@ MFA obligatorio. Sesiones auditadas. TLS requerido.
 """
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -26,6 +27,13 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 STATIC_DIR = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+logger = logging.getLogger("case-portal")
+
+# Cotas de espera. Un servicio de Zona 3 caído debe degradar rápido, no colgar
+# la interfaz del perito mientras agota el timeout por defecto del cliente.
+AUDIT_TIMEOUT = float(os.getenv("AUDIT_TIMEOUT_SECONDS", "2"))
+AUTH_TIMEOUT = float(os.getenv("AUTH_TIMEOUT_SECONDS", "10"))
 
 bearer = HTTPBearer()
 AUTH_SERVICE_URL = os.getenv("AUTH_SERVICE_URL", "http://auth-zona3:9000")
@@ -52,16 +60,40 @@ class AlertValidation(BaseModel):
     perito_id: str
 
 
-async def _require_auth(credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]) -> dict:
-    """Verifica token JWT contra auth-zona3. Zero Trust: cada request se verifica."""
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{AUTH_SERVICE_URL}/auth/verify",
-            json={"token": credentials.credentials},
-        )
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+    totp_code: str | None = None
+
+
+def _page_headers() -> dict:
+    """Cabeceras de las páginas del portal. Sin orígenes externos: es air-gap."""
+    return {
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+    }
+
+
+async def _verify_token(token: str) -> dict:
+    """Consulta a auth-service y devuelve los claims. Lanza 401 si no vale."""
+    try:
+        async with httpx.AsyncClient(timeout=AUTH_TIMEOUT) as client:
+            resp = await client.post(f"{AUTH_SERVICE_URL}/auth/verify", json={"token": token})
+    except Exception as err:  # noqa: BLE001
+        raise HTTPException(503, f"Servicio de autenticación no disponible: {err}") from err
     if resp.status_code != 200 or not resp.json().get("valid"):
         raise HTTPException(401, "No autorizado")
-    payload = resp.json()["payload"]
+    return resp.json()["payload"]
+
+
+async def _require_auth(credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]) -> dict:
+    """Verifica token JWT contra auth-zona3. Zero Trust: cada request se verifica."""
+    payload = await _verify_token(credentials.credentials)
     if payload.get("zone") != "zona3":
         raise HTTPException(403, "Token no válido para Zona 3")
     if payload.get("role") not in ALLOWED_ROLES:
@@ -72,6 +104,69 @@ async def _require_auth(credentials: Annotated[HTTPAuthorizationCredentials, Dep
 @app.get("/health")
 async def health():
     return {"status": "ok", "zone": "zona3", "service": "case-portal"}
+
+
+@app.get("/login", response_class=HTMLResponse)
+async def login_page():
+    """Formulario de ingreso. Sin datos: solo el armazón."""
+    page = STATIC_DIR / "login.html"
+    if not page.exists():
+        raise HTTPException(500, "Formulario de ingreso no desplegado")
+    return HTMLResponse(page.read_text(encoding="utf-8"), headers=_page_headers())
+
+
+@app.post("/auth/session")
+async def create_session(body: LoginRequest, request: Request):
+    """
+    Intercambia credenciales por un token de sesión.
+
+    El navegador nunca habla directo con auth-service: el portal es quien lo
+    consulta y comprueba que el token emitido sea de Zona 3 y de un rol con
+    acceso. Así un usuario válido de otra zona no entra por la puerta de atrás.
+
+    La contraseña no se registra en el audit log — solo el intento y su
+    resultado.
+    """
+    try:
+        async with httpx.AsyncClient(timeout=AUTH_TIMEOUT) as client:
+            resp = await client.post(
+                f"{AUTH_SERVICE_URL}/auth/login",
+                json=body.model_dump(),
+            )
+    except Exception as err:  # noqa: BLE001
+        raise HTTPException(503, f"Servicio de autenticación no disponible: {err}") from err
+
+    actor = {"sub": body.username, "role": "desconocido"}
+    if resp.status_code != 200:
+        await _audit("LOGIN_DENIED", actor, "session", body.username,
+                     details={"status": resp.status_code, "ip": request.client.host if request.client else None})
+        raise HTTPException(401, "Usuario, contraseña o código incorrectos")
+
+    token = resp.json().get("access_token")
+    if not token:
+        raise HTTPException(502, "El servicio de autenticación no devolvió un token")
+
+    # El token debe servir para esta zona y este rol; se comprueba aquí y no
+    # solo en cada request posterior, para no dejar entrar a una sesión muerta.
+    claims = await _verify_token(token)
+    if claims.get("zone") != "zona3":
+        await _audit("LOGIN_WRONG_ZONE", {**actor, "role": claims.get("role", "?")},
+                     "session", body.username, details={"zone": claims.get("zone")})
+        raise HTTPException(403, "Estas credenciales no dan acceso al portal del perito")
+    if claims.get("role") not in ALLOWED_ROLES:
+        await _audit("LOGIN_ROLE_DENIED", {**actor, "role": claims.get("role", "?")},
+                     "session", body.username)
+        raise HTTPException(403, f"El rol '{claims.get('role')}' no tiene acceso al portal")
+
+    await _audit("LOGIN_OK", {"sub": claims.get("sub"), "role": claims.get("role")},
+                 "session", str(claims.get("sub")),
+                 details={"ip": request.client.host if request.client else None})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": resp.json().get("expires_in"),
+        "role": claims.get("role"),
+    }
 
 
 @app.get("/cases", response_model=list[CaseSummary])
@@ -93,7 +188,9 @@ async def get_alerts(case_id: str, actor: dict = Depends(_require_auth)):
     if not os.path.exists(results_path):
         raise HTTPException(404, f"No hay resultados para caso {case_id}")
     import json
-    with open(results_path) as f:
+    # encoding explícito: sin él Python usa la codificación del sistema y en
+    # Windows Server (cp1252) los nombres con tilde llegan corruptos al perito.
+    with open(results_path, encoding="utf-8") as f:
         alerts = json.load(f)
     return {"case_id": case_id, "alerts": alerts}
 
@@ -150,7 +247,7 @@ async def get_case_graph(case_id: str, actor: dict = Depends(_require_auth)):
     if not os.path.exists(graph_path):
         raise HTTPException(404, "Grafo no disponible")
     import json
-    with open(graph_path) as f:
+    with open(graph_path, encoding="utf-8") as f:
         graph = json.load(f)
     graph["case_id"] = case_id
     return graph
@@ -173,15 +270,7 @@ async def get_case_graph_view(case_id: str):
     html = viewer.read_text(encoding="utf-8")
     return HTMLResponse(
         html.replace("<body>", f'<body data-endpoint="/cases/{case_id}/graph">'),
-        headers={
-            # El visualizador es autocontenido: sin orígenes externos permitidos.
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
-            ),
-            "X-Content-Type-Options": "nosniff",
-            "Referrer-Policy": "no-referrer",
-        },
+        headers=_page_headers(),
     )
 
 
@@ -196,8 +285,18 @@ async def _audit(action: str, actor: dict, resource_type: str, resource_id: str,
         "zone": "zona3",
         "details": details,
     }
+    # Timeout corto y explícito. Sin él, httpx espera su valor por defecto (5 s)
+    # en CADA petición cuando audit-service no responde, y el portal entero se
+    # arrastra: el ingreso tarda segundos y el grafo se queda en "Cargando…".
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=AUDIT_TIMEOUT) as client:
             await client.post(f"{AUDIT_SERVICE_URL}/audit/log", json=payload)
-    except Exception:
-        pass
+    except Exception as err:  # noqa: BLE001
+        # El log de auditoría es el registro que vale jurídicamente. Que el
+        # portal siga sirviendo cuando está caído es una decisión deliberada,
+        # pero no puede ser silenciosa: queda en el log del servicio para que
+        # la conciliación posterior detecte el hueco.
+        logger.error(
+            "AUDITORIA PERDIDA action=%s actor=%s recurso=%s/%s motivo=%s",
+            action, payload["actor_id"], resource_type, resource_id, err,
+        )

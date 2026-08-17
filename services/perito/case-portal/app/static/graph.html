@@ -408,7 +408,10 @@
     }
     var pad = 28;
     var k = Math.min((W - pad * 2) / Math.max(maxX - minX, 1), (H - pad * 2) / Math.max(maxY - minY, 1));
-    k = Math.min(Math.max(k, 0.25), 1.9);
+    // Tope alto: un grafo de doctrina son 11 nodos y con el límite antiguo (1.9)
+    // quedaba encogido en un cuarto de la pantalla. El piso evita que un caso de
+    // cientos de nodos se acerque tanto que deje de verse la topología.
+    k = Math.min(Math.max(k, 0.25), 2.6);
     var cx = -((minX + maxX) / 2) * k, cy = -((minY + maxY) / 2) * k;
     if (immediate) { view.k = k; view.x = cx; view.y = cy; return; }
     var ease = 0.12;                              // seguimiento suave mientras converge
@@ -843,15 +846,26 @@
       new URLSearchParams(location.search).get("endpoint");
     if (!endpoint) { fail("No se indicó el origen del grafo (data-endpoint)."); return; }
     var token = sessionStorage.getItem("lab_token") || "";
+
+    // Sin sesión no se pide nada: se va directo al ingreso. Antes esto fallaba
+    // con un 403 y dejaba la pantalla muerta sin decir qué hacer.
+    function toLogin() {
+      sessionStorage.removeItem("lab_token");
+      location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search));
+    }
+    if (!token) { toLogin(); return; }
+
     fetch(endpoint, {
-      headers: token ? { Authorization: "Bearer " + token } : {},
+      headers: { Authorization: "Bearer " + token },
       credentials: "same-origin"
     })
       .then(function (r) {
+        // 401/403 = la sesión caducó o el rol perdió el acceso mientras miraba.
+        if (r.status === 401 || r.status === 403) { toLogin(); return null; }
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       })
-      .then(seed)
+      .then(function (payload) { if (payload) seed(payload); })
       .catch(function (err) { fail("No se pudo cargar el grafo: " + err.message); });
   }
 })();

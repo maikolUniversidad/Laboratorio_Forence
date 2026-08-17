@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ingreso — Portal del perito</title>
+<!--
+  Ingreso al portal del perito (Zona 3).
+
+  El token de sesión se guarda en sessionStorage, no en una cookie: muere al
+  cerrar la pestaña y no viaja solo en cada petición, así que no hay superficie
+  de CSRF. La contraseña nunca se guarda ni se registra en ningún sitio.
+
+  AIR-GAP: sin dependencias externas, igual que el visualizador.
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --plane: #f9f9f7; --surface: #fcfcfb; --sunk: #f0efec;
+    --ink: #0b0b0b; --ink-2: #52514e; --ink-3: #898781;
+    --rule: rgba(11,11,11,.12); --accent: #2a78d6; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --plane: #0d0d0d; --surface: #1a1a19; --sunk: #242422;
+      --ink: #fff; --ink-2: #c3c2b7; --ink-3: #898781;
+      --rule: rgba(255,255,255,.14); --accent: #3987e5;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --plane: #0d0d0d; --surface: #1a1a19; --sunk: #242422;
+    --ink: #fff; --ink-2: #c3c2b7; --ink-3: #898781;
+    --rule: rgba(255,255,255,.14); --accent: #3987e5;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; place-items: center; padding: 24px;
+    background: var(--plane); color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .card {
+    width: 100%; max-width: 380px; padding: 28px;
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 12px;
+  }
+  .zone {
+    font: 11px/1 ui-monospace, Consolas, monospace;
+    letter-spacing: .12em; text-transform: uppercase;
+    color: var(--ink-3); margin: 0 0 10px;
+  }
+  h1 { font-size: 19px; font-weight: 600; margin: 0 0 6px; letter-spacing: -.01em; }
+  .sub { font-size: 13px; color: var(--ink-2); margin: 0 0 22px; }
+  label {
+    display: block; font-size: 12px; font-weight: 500;
+    color: var(--ink-2); margin-bottom: 5px;
+  }
+  .field { margin-bottom: 15px; }
+  input {
+    width: 100%; padding: 9px 11px; font: inherit; font-size: 14px;
+    color: var(--ink); background: var(--sunk);
+    border: 1px solid var(--rule); border-radius: 7px;
+  }
+  input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .hint { font-size: 11.5px; color: var(--ink-3); margin-top: 5px; }
+  button {
+    width: 100%; padding: 10px; margin-top: 6px;
+    font: inherit; font-size: 14px; font-weight: 500;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 7px; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .6; cursor: progress; }
+  .error {
+    display: none; margin: 0 0 16px; padding: 10px 12px;
+    border-left: 3px solid var(--critical); border-radius: 0 6px 6px 0;
+    background: var(--sunk); font-size: 12.5px; color: var(--ink-2);
+  }
+  .error.on { display: block; }
+  .foot {
+    margin: 20px 0 0; padding-top: 14px; border-top: 1px solid var(--rule);
+    font-size: 11.5px; color: var(--ink-3);
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <p class="zone">Zona 3 · Servidor del perito</p>
+    <h1>Portal del perito</h1>
+    <p class="sub">Acceso restringido. Toda sesión queda auditada.</p>
+
+    <p class="error" id="error" role="alert"></p>
+
+    <form id="form" autocomplete="off">
+      <div class="field">
+        <label for="username">Usuario</label>
+        <input id="username" name="username" required autocomplete="username" autofocus>
+      </div>
+      <div class="field">
+        <label for="password">Contraseña</label>
+        <input id="password" name="password" type="password" required autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="totp">Código de verificación</label>
+        <input id="totp" name="totp" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+               autocomplete="one-time-code">
+        <p class="hint">Los seis dígitos de tu aplicación de autenticación.</p>
+      </div>
+      <button type="submit" id="submit">Entrar</button>
+    </form>
+
+    <p class="foot">La sesión se cierra al cerrar la pestaña.</p>
+  </main>
+
+<script>
+(function () {
+  "use strict";
+
+  var form = document.getElementById("form");
+  var errorBox = document.getElementById("error");
+  var submit = document.getElementById("submit");
+
+  // A dónde volver tras entrar. Solo se acepta una ruta relativa del propio
+  // portal: un `next` con host ajeno convertiría esto en un redirector abierto.
+  function destination() {
+    var next = new URLSearchParams(location.search).get("next") || "/";
+    if (next.charAt(0) !== "/" || next.charAt(1) === "/") return "/";
+    return next;
+  }
+
+  function fail(message) {
+    errorBox.textContent = message;
+    errorBox.classList.add("on");
+    submit.disabled = false;
+    submit.textContent = "Entrar";
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    errorBox.classList.remove("on");
+    submit.disabled = true;
+    submit.textContent = "Verificando…";
+
+    fetch("/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("username").value,
+        password: document.getElementById("password").value,
+        totp_code: document.getElementById("totp").value || null
+      })
+    })
+      .then(function (r) {
+        return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.body.access_token) {
+          fail(res.body.detail || "No se pudo iniciar sesión. Revisa tus datos.");
+          return;
+        }
+        sessionStorage.setItem("lab_token", res.body.access_token);
+        location.replace(destination());
+      })
+      .catch(function (err) {
+        fail("No se pudo contactar el servicio de autenticación: " + err.message);
+      });
+  });
+})();
+</script>
+</body>
+</html>
