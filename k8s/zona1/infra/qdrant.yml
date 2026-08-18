@@ -129,7 +129,7 @@ spec:
         fsGroup: 7474
       containers:
         - name: neo4j
-          image: neo4j:5.19-enterprise
+          image: neo4j:5.19-community
           env:
             - name: NEO4J_PLUGINS
               value: '["apoc","graph-data-science"]'

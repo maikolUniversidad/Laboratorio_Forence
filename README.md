@@ -283,7 +283,7 @@ atómico y una revisión.
 | Bloque | Qué hace | Estado |
 |---|---|---|
 | 0 | Rama, README, ADRs, dependencias con `uv` | **Hecho** |
-| 1 | Neo4j Enterprise → Community | Pendiente |
+| 1 | Neo4j Enterprise → Community | **Hecho** |
 | 2 | Separar el frontend; OpenAPI como contrato | Pendiente |
 | 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | Pendiente |
 | 4 | Unificar el chunking duplicado en `shared/chunking/` | Pendiente |
@@ -306,6 +306,12 @@ Anotada aquí para que no se pierda, no para excusarla:
   `make backup` y `make test-security` fallan.
 - **`k8s/zona1/infra/qdrant.yml` contiene Neo4j** además de Qdrant. Hay que partirlo
   cuando Qdrant salga (Bloque 6).
+- **Neo4j intentaría descargar sus plugins desde Zona 1.** `NEO4J_PLUGINS` los baja de
+  internet al arrancar, y en air-gap eso no funciona: hay que hornearlos en la imagen o
+  montarlos. Bloqueante de despliegue real, se resuelve en el Bloque 7
+  ([ADR 0003](docs/adr/0003-neo4j-community.md)).
+- **Variables de memoria de Neo4j con nomenclatura 4.x** (`dbms.memory.heap.*`), que la
+  versión 5 solo acepta por capa de compatibilidad. Bloque 7.
 - **Cero tests y cero CI.** Bloques 8 y 9.
 
 ## Decisiones de arquitectura

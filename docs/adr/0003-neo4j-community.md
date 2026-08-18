@@ -93,3 +93,49 @@ abiertos.
 - El aislamiento deja de depender de una capacidad del motor y pasa a ser **código
   testeable**. Un test puede demostrar que el aislamiento funciona; una promesa de
   producto comercial, no.
+
+## Obligaciones que arrastra esta decisión
+
+Tres cosas que no son opcionales si mantenemos Neo4j, y que salieron al aplicar el
+cambio.
+
+### 1. Semilla explícita en todo algoritmo de GDS
+
+Los algoritmos de detección de comunidades de GDS —Louvain, Leiden, y los de etiquetado
+por propagación— **no son deterministas bajo paralelismo** salvo que se fije semilla:
+dos ejecuciones sobre el mismo grafo pueden producir agrupaciones distintas porque los
+hilos resuelven los empates en orden distinto.
+
+Eso choca de frente con la regla de reproducibilidad. **Toda invocación de GDS declara
+semilla y concurrencia explícitas**, igual que [`llm.py`](../../services/atlas/agent-runtime/app/llm.py)
+fija `temperature=0` y `seed=42`. Una llamada a GDS sin semilla es un defecto, y los
+golden tests del Bloque 8 deben cazarla: ejecutar dos veces y comparar.
+
+Si un algoritmo no admite semilla, no se usa para producir hallazgos: se usa como
+exploración para el perito, y la respuesta lo declara.
+
+### 2. Los plugins no se pueden descargar en Zona 1
+
+Ambos despliegues configuran `NEO4J_PLUGINS: '["apoc","graph-data-science"]'`. Ese
+mecanismo hace que el contenedor **descargue los plugins de internet al arrancar**.
+
+En Zona 1 no hay internet. El contenedor intentaría salir a la red desde la zona
+air-gapped, las NetworkPolicies lo bloquearían, y Neo4j no levantaría. Los plugins tienen
+que estar **dentro de la imagen o montados desde un volumen**, y su versión y hash
+formar parte de lo que se declara en el informe — son código que participa en el
+análisis.
+
+Se resuelve al reorganizar los desplegables (Bloque 7). Hasta entonces queda anotado
+como bloqueante de despliegue real.
+
+### 3. Nomenclatura de configuración desactualizada
+
+Las variables de memoria usan nombres de Neo4j 4.x (`dbms.memory.heap.*`), que Neo4j 5
+renombró a `server.memory.heap.*`. La versión 5 los sigue aceptando por su capa de
+migración, con aviso de obsolescencia — pero apoyarse en un *shim* de compatibilidad en
+un sistema que debe seguir arrancando igual dentro de cinco años no es aceptable. Se
+corrigen en el Bloque 7, junto con el punto anterior.
+
+Un indicio de que esta configuración nunca llegó a ejecutarse: la imagen Enterprise
+**exige** `NEO4J_ACCEPT_LICENSE_AGREEMENT` para arrancar, y no estaba puesta en ningún
+sitio. El despliegue habría fallado igualmente.
