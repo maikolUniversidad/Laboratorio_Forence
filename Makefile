@@ -16,6 +16,7 @@ NS_MONITOR  := lab-monitoring
 
 .PHONY: deps-lock deps-sync deps-export deps-tree
 .PHONY: openapi openapi-check
+.PHONY: test
 
 .PHONY: help init-secrets tls-gen vault-init vault-unseal vault-status \
         zona1-up zona1-down zona1-status zona1-restart \
@@ -39,6 +40,9 @@ help:
 	@echo "  Contrato con el frontend:"
 	@echo "    make openapi          Genera contracts/*.openapi.json (contrato unico)"
 	@echo "    make openapi-check    Falla si el contrato guardado no coincide con el codigo"
+	@echo ""
+	@echo "  Pruebas:"
+	@echo "    make test             Ejecuta la suite (pytest)"
 	@echo ""
 	@echo "  Setup inicial:"
 	@echo "    make tls-gen          Genera PKI completa (CA + certs por servicio)"
@@ -133,6 +137,11 @@ openapi:
 # existe. Mejor que falle aqui.
 openapi-check:
 	@$(PYTHON) scripts/export-openapi.py --all --check
+
+# ── PRUEBAS ──────────────────────────────────────────────────────────────────────────
+
+test:
+	@$(UV) run --group dev python -m pytest tests/ -q
 
 # ── SETUP INICIAL ─────────────────────────────────────────────────────────────
 

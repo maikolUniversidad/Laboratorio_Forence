@@ -256,6 +256,7 @@ services/          Servicios actuales (en migración a modules/ — ver ADR 0004
   perito/          case-portal
   recoleccion/     Zona 0 — scrapers Selenium
 contracts/         openapi.json versionado — el contrato con el frontend
+tests/             Suite de pruebas (`make test`)
 shared/            Código transversal: modelos, cripto, chunking
 k8s/               Kustomize: base, overlays dev/prod, network policies, RBAC
 infrastructure/    Vault, nginx, Prometheus
@@ -307,6 +308,14 @@ atómico y una revisión.
 ### Deuda conocida
 
 Anotada aquí para que no se pierda, no para excusarla:
+
+- **`/auth/logout` no revoca nada.** Devuelve 200 y el token sigue válido hasta que
+  expira (60 min por defecto): un token robado no se puede matar. Se cierra con
+  blocklist por `jti` en Redis consultada desde `/auth/verify`. Bloque 7, cuando exista
+  el ciclo de vida de la conexión a Redis.
+- **TOTP sin protección de reutilización**, y phishable por diseño. El código sirve
+  durante ~90 s y quien lo intercepte puede reusarlo. La corrección de fondo es
+  WebAuthn/FIDO2, que ata la credencial al origen.
 
 - **Puertos incoherentes.** `auth-service` escucha en `8000` según los manifiestos, pero
   `ingestion-service` lo llama en `:8001` y `agent-runtime` en `:9000`. Igual con
