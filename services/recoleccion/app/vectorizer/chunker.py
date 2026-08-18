@@ -6,16 +6,23 @@ Convierte datasets, registros y archivos en chunks + embeddings para búsqueda I
 import json
 import logging
 import struct
-import re
 from pathlib import Path
 from typing import Optional
 import numpy as np
 
+from shared.chunking import partir_por_ventana
+from shared.chunking.documentos import extraer_texto
+
 logger = logging.getLogger(__name__)
 
 MODELO_EMBEDDING = "paraphrase-multilingual-MiniLM-L12-v2"  # soporta español
-CHUNK_SIZE = 512       # caracteres por chunk
-CHUNK_OVERLAP = 64     # solapamiento entre chunks
+
+# El troceo vive ahora en shared/chunking/texto.py. Aqui quedaba una copia con
+# la misma idea pero distinto criterio que la del G-Brain, y unificarlas en una
+# sola funcion habria empeorado ambas: esta trocea texto raspado sin estructura
+# -campos JSON concatenados de SECOP- donde no hay parrafos que respetar, y la
+# del G-Brain trocea doctrina en Markdown donde partir a mitad de una definicion
+# arruina la cita. Son dos estrategias con nombre propio, no una duplicada.
 
 
 def _cargar_modelo():
@@ -29,28 +36,21 @@ def _cargar_modelo():
         return None
 
 
-def _limpiar_texto(texto: str) -> str:
-    texto = re.sub(r"\s+", " ", texto or "").strip()
-    texto = re.sub(r"[^\w\s.,;:()\"'/%-]", "", texto)
-    return texto
+def _chunkar_texto(texto: str) -> list[str]:
+    """
+    Trocea en ventanas de tamano fijo con solape.
 
+    OJO con lo que ya NO hace: la version anterior aplicaba, antes de trocear,
+    un filtro que borraba todo caracter fuera de una lista blanca. Sobre datos
+    colombianos de contratacion eso destruia informacion real -"Calle 100 # 15-20"
+    perdia el numeral, "$5.000.000" la moneda, "PEREZ & CIA" quedaba en
+    "PEREZ  CIA"-. El trozo guardado dejaba de coincidir con la fuente, asi que
+    una alerta que lo citara citaria un texto que no existe, y su hash
+    certificaria la version mutilada.
 
-def _chunkar_texto(texto: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> list[str]:
-    """Divide texto en chunks con solapamiento."""
-    texto = _limpiar_texto(texto)
-    if len(texto) <= size:
-        return [texto] if texto else []
-    chunks = []
-    start = 0
-    while start < len(texto):
-        end = min(start + size, len(texto))
-        chunk = texto[start:end].strip()
-        if chunk:
-            chunks.append(chunk)
-        if end >= len(texto):
-            break
-        start += size - overlap
-    return chunks
+    Ahora solo se normalizan espacios (shared/chunking/texto.py).
+    """
+    return partir_por_ventana(texto)
 
 
 def _embedding_a_bytes(embedding: np.ndarray) -> bytes:
@@ -154,14 +154,10 @@ class VectorizadorDocumentos:
         path = Path(ruta)
         texto = ""
         try:
-            if path.suffix.lower() == ".pdf":
-                texto = self._extraer_pdf(path)
-            elif path.suffix.lower() in (".docx", ".doc"):
-                texto = self._extraer_docx(path)
-            elif path.suffix.lower() in (".xlsx", ".xls"):
-                texto = self._extraer_excel(path)
-            elif path.suffix.lower() == ".txt":
-                texto = path.read_text(encoding="utf-8", errors="ignore")
+            # La extraccion vive en shared/chunking/documentos.py como extra
+            # opcional: el nucleo de troceo tiene que seguir importandose sin
+            # pdfplumber instalado.
+            texto = extraer_texto(path)
         except Exception as e:
             logger.error(f"Error extrayendo texto de {ruta}: {e}")
 
@@ -180,27 +176,6 @@ class VectorizadorDocumentos:
                 )
                 count += 1
         return count
-
-    def _extraer_pdf(self, path: Path) -> str:
-        import pdfplumber
-        with pdfplumber.open(path) as pdf:
-            return " ".join(
-                p.extract_text() or "" for p in pdf.pages
-            )
-
-    def _extraer_docx(self, path: Path) -> str:
-        from docx import Document
-        doc = Document(str(path))
-        return " ".join(p.text for p in doc.paragraphs)
-
-    def _extraer_excel(self, path: Path) -> str:
-        import openpyxl
-        wb = openpyxl.load_workbook(str(path), data_only=True)
-        texts = []
-        for ws in wb.worksheets:
-            for row in ws.iter_rows(values_only=True):
-                texts.append(" ".join(str(c) for c in row if c is not None))
-        return " ".join(texts)
 
     def procesar_pendientes(self, limite: int = 100) -> dict:
         """Procesa todos los ítems aún no vectorizados."""

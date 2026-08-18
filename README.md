@@ -307,7 +307,7 @@ atómico y una revisión.
 | 1 | Neo4j Enterprise → Community | **Hecho** |
 | 2 | Separar el frontend; OpenAPI como contrato | **Hecho** |
 | 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | **Hecho** |
-| 4 | Unificar el chunking duplicado en `shared/chunking/` | Pendiente |
+| 4 | Unificar el chunking duplicado en `shared/chunking/` | **Hecho** |
 | 5 | Modelo de datos MongoDB (`docs/modelo-datos.md`) | Pendiente |
 | 6 | Capa de datos, migración SQLite→Mongo, retirar Qdrant | Pendiente |
 | 7 | Los 10 servicios fantasma → módulos; ARQ; reorganizar `k8s/` | Pendiente |
@@ -349,6 +349,18 @@ Anotada aquí para que no se pierda, no para excusarla:
   ademas del par del servicio: sin el, `TLS_CA_BUNDLE=/tls/ca.crt` apunta a un fichero
   ausente y el servicio falla al primer HTTPS — que es el comportamiento correcto, pero
   hay que aportarle el fichero.
+- **Duplicación pendiente, detectada en el Bloque 4 y no tocada todavía:**
+  - `_verify_token` — cuatro implementaciones de la misma verificación de token
+    (`case-portal`, `ingestion-service`, y en línea dentro de `agent-runtime/main.py` y
+    `knowledge-service/main.py`).
+  - `_audit` / `_log_audit` — tres copias del envoltorio de auditoría
+    (`case-portal`, `ingestion-service`, `agent-runtime/runtime.py`).
+  - Serialización de embeddings (`struct.pack`) y similitud coseno — duplicadas entre
+    `vectorizer/chunker.py` y `vectorizer/docling_pipeline.py`.
+
+  Las dos primeras **desaparecen solas en el Bloque 7**: al pasar a módulos en proceso,
+  verificar un token y escribir en la bitácora dejan de ser llamadas HTTP. Adelantarlas
+  ahora sería unificar cuatro clientes HTTP que están a punto de no existir.
 - **Cero CI.** Bloque 9.
 
 ## Decisiones de arquitectura
