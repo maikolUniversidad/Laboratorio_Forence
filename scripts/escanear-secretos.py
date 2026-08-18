@@ -52,8 +52,14 @@ BENIGNOS = re.compile(
 )
 
 # Rutas que no se escanean: binarios y dependencias de terceros.
+#
+# Este mismo fichero va en la lista: contiene los patrones que busca, así que se
+# detecta a sí mismo. Es el caso clásico del detector que denuncia su propia
+# definición, y excluirlo es la solución estándar — la alternativa sería ofuscar
+# los patrones, que los volvería ilegibles justo donde hay que poder auditarlos.
 IGNORAR_RUTA = re.compile(
     r"(?:^|/)(?:\.git/|node_modules/|__pycache__/|\.venv/|dist/|build/)|"
+    r"(?:^|/)escanear-secretos\.py$|"
     r"\.(?:png|jpg|jpeg|gif|pdf|zip|gz|whl|so|dll|pyc|woff2?|ico|lock)$"
 )
 
