@@ -17,6 +17,8 @@ NS_MONITOR  := lab-monitoring
 .PHONY: deps-lock deps-sync deps-export deps-tree
 .PHONY: openapi openapi-check
 .PHONY: test
+.PHONY: zona0-up zona0-down zona0-status recoleccion-extraer \
+        recoleccion-vectorizar recoleccion-exportar recoleccion-verificar
 
 .PHONY: help init-secrets tls-gen vault-init vault-unseal vault-status \
         zona1-up zona1-down zona1-status zona1-restart \
@@ -43,6 +45,15 @@ help:
 	@echo ""
 	@echo "  Pruebas:"
 	@echo "    make test             Ejecuta la suite (pytest)"
+	@echo ""
+	@echo "  Zona 0 - Recoleccion (UNICA zona con internet):"
+	@echo "    make zona0-up         Despliega la recoleccion"
+	@echo "    make zona0-down       Elimina recursos de Zona 0"
+	@echo "    make zona0-status     Estado de pods en lab-zona0"
+	@echo "    make recoleccion-extraer      Extraccion manual (FASE=N FUENTE=x)"
+	@echo "    make recoleccion-vectorizar   Vectoriza pendientes"
+	@echo "    make recoleccion-exportar     Empaqueta corpus 0->2 (DESTINO= ETIQUETA=)"
+	@echo "    make recoleccion-verificar    Verifica un paquete en Zona 2 (PAQUETE=)"
 	@echo ""
 	@echo "  Setup inicial:"
 	@echo "    make tls-gen          Genera PKI completa (CA + certs por servicio)"
@@ -142,6 +153,67 @@ openapi-check:
 
 test:
 	@$(UV) run --group dev python -m pytest tests/ -q
+
+# ── ZONA 0: RECOLECCION ──────────────────────────────────────────────────────
+# Namespace y despliegue SEPARADOS de Zona 1 a proposito: `make zona1-up` no
+# debe poder levantar nada que tenga salida a internet.
+
+NS_ZONA0    := lab-zona0
+RECOLECCION := services/recoleccion
+
+zona0-up:
+	@echo "[ZONA0] Desplegando recoleccion (UNICA zona con salida a internet)..."
+	@$(KUBECTL) apply -k k8s/zona0
+	@$(KUBECTL) wait --for=condition=Ready pod \
+		-l app=recoleccion -n $(NS_ZONA0) --timeout=180s
+	@echo "[ZONA0] Recoleccion desplegada."
+
+zona0-down:
+	@echo "[ZONA0] Eliminando recursos de Zona 0..."
+	@$(KUBECTL) delete -k k8s/zona0 --ignore-not-found=true
+
+zona0-status:
+	@echo "[ZONA0] Pods:"
+	@$(KUBECTL) get pods -n $(NS_ZONA0) -o wide
+	@echo ""
+	@echo "[ZONA0] NetworkPolicies (la unica zona autorizada a salir a internet):"
+	@$(KUBECTL) get networkpolicies -n $(NS_ZONA0)
+
+logs-zona0:
+	@$(KUBECTL) logs -n $(NS_ZONA0) -l zone=zona0 -f --max-log-requests=10
+
+# ── OPERACION DE RECOLECCION ────────────────────────────────────────────────
+# Sustituyen a los scripts sueltos y a los .bat/.ps1 de la maquina de
+# desarrollo. Criterio en services/recoleccion/README.md.
+
+recoleccion-extraer:
+	@cd $(RECOLECCION) && $(PYTHON) scripts/extraccion_completa.py \
+		$(if $(FASE),--fase $(FASE)) $(if $(FUENTE),--fuente $(FUENTE))
+
+recoleccion-vectorizar:
+	@cd $(RECOLECCION) && $(PYTHON) scripts/vectorizar.py \
+		$(if $(FUENTE),--fuente $(FUENTE)) $(if $(REGISTROS),--registros $(REGISTROS))
+
+# ── FRONTERA 0 -> 2 ────────────────────────────────────────────────────────────
+# Punto de custodia, no un scp.
+
+recoleccion-exportar:
+ifndef DESTINO
+	$(error Indica DESTINO=/mnt/traslado)
+endif
+ifndef ETIQUETA
+	$(error Indica ETIQUETA=corpus-AAAA-MM-DD. Identifica el paquete en el registro de custodia)
+endif
+	@echo "[0->2] Empaquetando corpus con manifiesto y SHA-256 por archivo..."
+	@cd $(RECOLECCION) && $(PYTHON) scripts/exportar_corpus.py \
+		--destino $(DESTINO) --etiqueta $(ETIQUETA) $(if $(FUENTE),--fuente $(FUENTE))
+
+recoleccion-verificar:
+ifndef PAQUETE
+	$(error Indica PAQUETE=/mnt/traslado/corpus-AAAA-MM-DD)
+endif
+	@echo "[0->2] Verificando integridad antes de sacar de cuarentena..."
+	@cd $(RECOLECCION) && $(PYTHON) scripts/exportar_corpus.py --verificar $(PAQUETE)
 
 # ── SETUP INICIAL ─────────────────────────────────────────────────────────────
 

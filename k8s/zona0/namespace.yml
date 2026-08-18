@@ -1,0 +1,50 @@
+---
+# =============================================================================
+# Zona 0 — Recolección. La ÚNICA zona con salida a internet.
+#
+# Namespace propio y no una etiqueta dentro de lab-zona1: la frontera entre
+# zonas es lo que hace admisible la prueba, y tiene que ser estructural. Con un
+# namespace separado, una NetworkPolicy mal escrita en Zona 1 no puede abrirle
+# internet por accidente.
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lab-zona0
+  labels:
+    zone: zona0
+    # Etiqueta que usan las NetworkPolicies de Zona 1 para RECHAZAR
+    # explícitamente todo lo que venga de aquí.
+    network-tier: dmz-internet
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: zona0-quota
+  namespace: lab-zona0
+spec:
+  hard:
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+    persistentvolumeclaims: "4"
+    # Sin GPU a propósito: la vectorización con modelo de embeddings pertenece
+    # al gpu-worker de Zona 1. Vectorizar aquí haría que los vectores cruzaran
+    # la frontera y que la versión del modelo quedara repartida entre dos zonas,
+    # rompiendo la trazabilidad de reproducibilidad.
+    requests.nvidia.com/gpu: "0"
+
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: recoleccion
+  namespace: lab-zona0
+# Sin token montado por defecto: el recolector no habla con la API de
+# Kubernetes, así que no necesita credencial para ella.
+automountServiceAccountToken: false

@@ -218,10 +218,8 @@ Overlay de desarrollo: recursos reducidos, sin GPU.
 `make help` lista la operación completa.
 
 > **Nota.** El repositorio está a mitad de una migración planificada por bloques (ver
-> abajo). `make deps-*`, `make openapi`, `zona1-*`, `zona3-*` y `dev-*` funcionan hoy;
-> `make zona0-up` llega con el Bloque 3. Este README describe la arquitectura
-> **objetivo**, que es la que gobierna las decisiones — no un inventario de lo ya
-> construido.
+> abajo). Este README describe la arquitectura **objetivo**, que es la que gobierna las
+> decisiones — no un inventario de lo ya construido.
 
 ### El contrato con el frontend
 
@@ -254,7 +252,7 @@ services/          Servicios actuales (en migración a modules/ — ver ADR 0004
   pipeline/        ingestion-service, correlation-service
   specialized/     secop-analysis
   perito/          case-portal
-  recoleccion/     Zona 0 — scrapers Selenium
+  recoleccion/     Zona 0 — scrapers y frontera de exportación 0→2
 contracts/         openapi.json versionado — el contrato con el frontend
 tests/             Suite de pruebas (`make test`)
 shared/            Código transversal: modelos, cripto, chunking
@@ -297,7 +295,7 @@ atómico y una revisión.
 | 0 | Rama, README, ADRs, dependencias con `uv` | **Hecho** |
 | 1 | Neo4j Enterprise → Community | **Hecho** |
 | 2 | Separar el frontend; OpenAPI como contrato | **Hecho** |
-| 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | Pendiente |
+| 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | **Hecho** |
 | 4 | Unificar el chunking duplicado en `shared/chunking/` | Pendiente |
 | 5 | Modelo de datos MongoDB (`docs/modelo-datos.md`) | Pendiente |
 | 6 | Capa de datos, migración SQLite→Mongo, retirar Qdrant | Pendiente |
