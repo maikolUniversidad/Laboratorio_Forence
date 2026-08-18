@@ -1,11 +1,25 @@
 """
 Utilidades de cifrado compartidas por todos los servicios del laboratorio.
 AES-256-GCM para datos en reposo. Las claves se gestionan vía Vault.
+
+Este módulo **nunca se había podido importar**. Tenía en su cabecera:
+
+    from typing import tuple as Tuple
+
+y `typing.tuple` no existe —sí `typing.Tuple`, con mayúscula—, así que cualquier
+`import shared.crypto.encryption` moría con `ImportError`.
+
+Nadie lo notó porque nadie lo importaba, y nadie lo importaba porque no se podía:
+`ingestion-service` reimplementó `_compute_hashes` por su cuenta y `audit-service`
+reimplementó `_chain_hash`. La duplicación de hashing que aparece en el inventario del
+Bloque 4 **existe precisamente por esto**.
+
+Se anotó al escribir las pruebas de custodia del Bloque 8, que fue la primera vez que
+algo intentó importarlo.
 """
 import os
 import hashlib
 import secrets
-from typing import tuple as Tuple
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives import hashes
@@ -40,7 +54,7 @@ def decrypt(ciphertext_with_nonce: bytes, key: bytes, associated_data: bytes | N
     return aesgcm.decrypt(nonce, ciphertext, associated_data)
 
 
-def hash_file(filepath: str) -> Tuple[str, str]:
+def hash_file(filepath: str) -> tuple[str, str]:
     """
     Calcula SHA-256 y SHA3-256 de un archivo.
     Retorna (sha256_hex, sha3_256_hex).
@@ -55,7 +69,7 @@ def hash_file(filepath: str) -> Tuple[str, str]:
     return sha256.hexdigest(), sha3.hexdigest()
 
 
-def hash_bytes(data: bytes) -> Tuple[str, str]:
+def hash_bytes(data: bytes) -> tuple[str, str]:
     """SHA-256 y SHA3-256 de datos en memoria."""
     return (
         hashlib.sha256(data).hexdigest(),

@@ -17,7 +17,7 @@ NS_MONITOR  := lab-monitoring
 .PHONY: deps-lock deps-sync deps-export deps-tree
 .PHONY: openapi openapi-check
 .PHONY: test
-.PHONY: fronteras
+.PHONY: fronteras secretos secretos-head cobertura test-integracion
 .PHONY: migrar-mongo migrar-verificar
 .PHONY: zona0-up zona0-down zona0-status recoleccion-extraer \
         recoleccion-vectorizar recoleccion-exportar recoleccion-verificar
@@ -47,6 +47,9 @@ help:
 	@echo ""
 	@echo "  Pruebas:"
 	@echo "    make fronteras        Verifica que ningun modulo importe a otro"
+	@echo "    make cobertura        Suite + cobertura de las rutas criticas"
+	@echo "    make test-integracion Pruebas con Mongo real (necesita Docker)"
+	@echo "    make secretos         Escanea secretos en TODO el historico"
 	@echo "    make test             Ejecuta la suite (pytest)"
 	@echo ""
 	@echo "  Zona 0 - Recoleccion (UNICA zona con internet):"
@@ -165,6 +168,25 @@ test:
 # y `make split-repo` deja de ser viable.
 fronteras:
 	@$(PYTHON) scripts/verificar-fronteras.py
+
+# Cobertura EXIGENTE solo donde el fallo es de custodia. Un umbral global alto
+# obligaria a escribir pruebas de relleno sobre codigo que no las merece:
+# treinta pruebas que prueban lo que importa valen mas que trescientas que
+# prueban getters.
+cobertura:
+	@$(UV) run --group dev python -m pytest tests -q -m "not integracion" --cov --cov-report=term-missing
+	@$(UV) run --group dev python -m coverage report 		--include="shared/crypto/*,shared/datos/*,modules/transversal/boveda/*" --fail-under=90
+
+test-integracion:
+	@$(UV) run --group dev --group integracion python -m pytest tests/integracion -q -m integracion
+
+# Sobre TODO el historico, no solo HEAD: un secreto borrado sigue en los objetos
+# de git y sigue siendo recuperable por cualquiera que clone.
+secretos:
+	@$(PYTHON) scripts/escanear-secretos.py
+
+secretos-head:
+	@$(PYTHON) scripts/escanear-secretos.py --solo-head
 
 # ── ZONA 0: RECOLECCION ──────────────────────────────────────────────────────
 # Namespace y despliegue SEPARADOS de Zona 1 a proposito: `make zona1-up` no

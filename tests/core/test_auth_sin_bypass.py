@@ -27,9 +27,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-SERVICIO = Path(__file__).resolve().parents[2] / "services" / "core" / "auth-service"
-if str(SERVICIO) not in sys.path:
-    sys.path.insert(0, str(SERVICIO))
+from tests.conftest import servicio
+
+# `app` es un nombre que TODOS los servicios usan. Se importa dentro de
+# `servicio(...)` para no pisar ni ser pisado por otro (ver tests/conftest.py).
+SERVICIO = "core/auth-service"
 
 
 @pytest.fixture
@@ -43,11 +45,12 @@ def auth(monkeypatch):
     """
     monkeypatch.setenv("JWT_PRIVATE_KEY_PATH", "/no/existe/priv.pem")
     monkeypatch.setenv("JWT_PUBLIC_KEY_PATH", "/no/existe/pub.pem")
-    from app import main
+    with servicio(SERVICIO):
+        from app import main
 
-    monkeypatch.setattr(main, "DEV_EPHEMERAL_KEYS", True)
-    monkeypatch.setattr(main, "JWT_ALGORITHM", "RS256")
-    return main
+        monkeypatch.setattr(main, "DEV_EPHEMERAL_KEYS", True)
+        monkeypatch.setattr(main, "JWT_ALGORITHM", "RS256")
+        yield main
 
 
 @pytest.fixture
@@ -83,12 +86,13 @@ def test_sin_claves_el_servicio_no_arranca(monkeypatch):
     """
     monkeypatch.setenv("JWT_PRIVATE_KEY_PATH", "/no/existe/priv.pem")
     monkeypatch.setenv("JWT_PUBLIC_KEY_PATH", "/no/existe/pub.pem")
-    from app import main
+    with servicio(SERVICIO):
+        from app import main
 
-    monkeypatch.setattr(main, "DEV_EPHEMERAL_KEYS", False)
-    with pytest.raises(RuntimeError, match="no arranca sin ellas"):
-        with TestClient(main.app, base_url="http://localhost"):
-            pass
+        monkeypatch.setattr(main, "DEV_EPHEMERAL_KEYS", False)
+        with pytest.raises(RuntimeError, match="no arranca sin ellas"):
+            with TestClient(main.app, base_url="http://localhost"):
+                pass
 
 
 def test_algoritmo_simetrico_rechazado(auth, monkeypatch):

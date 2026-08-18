@@ -324,8 +324,8 @@ atómico y una revisión.
 | 5 | Modelo de datos MongoDB ([`docs/modelo-datos.md`](docs/modelo-datos.md)) | **Propuesta escrita**, pendiente de revisión |
 | 6 | Capa de datos, migración SQLite→Mongo, retirar PostgreSQL | **Hecho** |
 | 7 | Los 10 servicios fantasma → módulos; ARQ; reorganizar `k8s/` | **Hecho** |
-| 8 | Testing: aislamiento, custodia, frontera, golden tests | Pendiente |
-| 9 | CI/CD offline (Harbor + devpi), escaneo de secretos | Pendiente |
+| 8 | Testing: aislamiento, custodia, frontera, golden tests | **Hecho** |
+| 9 | CI/CD offline (Harbor + devpi), escaneo de secretos | **Hecho** |
 
 ### Deuda conocida
 
@@ -380,8 +380,13 @@ Anotada aquí para que no se pierda, no para excusarla:
 - **`k8s/` conserva los manifiestos por servicio** fuera del `kustomization`, igual que
   `postgres.yml`. Se retiran cuando `lab-core` haya arrancado con los dieciocho módulos
   en un entorno real.
-- **Cero CI.** Bloque 9 — y es donde `verificar-fronteras.py` y `openapi-check` pasan a
-  ser bloqueantes.
+- **`shared/crypto/encryption.py` nunca se pudo importar** hasta el Bloque 8: llevaba
+  `from typing import tuple as Tuple`, que no existe. La duplicación de hashing entre
+  `ingestion-service` y `audit-service` catalogada en el Bloque 4 existe por eso.
+  Corregido; queda unificar los dos consumidores.
+- **Varios servicios registran métricas de Prometheus a nivel de módulo**, lo que los
+  hace no reimportables (`Duplicated timeseries`). No rompe producción —se importan una
+  vez— pero obliga a cachear módulos en la suite. Registro perezoso pendiente.
 
 ## Decisiones de arquitectura
 

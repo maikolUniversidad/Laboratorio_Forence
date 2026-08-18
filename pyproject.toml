@@ -161,13 +161,29 @@ docling = [
     "docling>=2.14,<3",
 ]
 
-# ── Desarrollo ───────────────────────────────────────────────────────────────
-# La suite real se monta en el Bloque 8; esto es el mínimo para que lint y
-# tests tengan dónde apoyarse desde ya.
+# ── Desarrollo y pruebas ─────────────────────────────────────────────────────
 dev = [
     "pytest==8.3.4",
     "pytest-asyncio==0.25.0",
+    "pytest-cov==6.0.0",
     "ruff==0.8.4",
+    # Invariantes sobre entradas generadas. Se usa donde una propiedad debe
+    # cumplirse para CUALQUIER entrada -normalizacion de NIT, troceo que no
+    # inventa texto-, no para repetir casos concretos con otra sintaxis.
+    "hypothesis==6.122.3",
+    # Contrato: genera peticiones desde el openapi.json y comprueba que el
+    # servidor responde lo que el contrato promete. Es la red de seguridad de la
+    # frontera con el repositorio del frontend (ADR 0005).
+    "schemathesis==3.38.5",
+]
+
+# ── Integración: necesita Docker ─────────────────────────────────────────────
+# Aparte del grupo `dev` a proposito. La suite unitaria tiene que correr en
+# cualquier sitio, incluido un portatil sin Docker y el laboratorio air-gapped;
+# la de integracion levanta un Mongo real y solo corre donde eso es posible.
+integracion = [
+    "testcontainers[mongodb]==4.9.0",
+    "pymongo>=4.9,<5",
 ]
 
 
@@ -185,3 +201,28 @@ select = ["E", "F", "W", "I", "UP", "B"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "integracion: necesita Docker (Mongo real). Se salta si no lo hay.",
+    "contrato: valida el openapi.json con Schemathesis.",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["shared", "modules"]
+omit = ["*/__pycache__/*", "*/tests/*"]
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    '''\.\.\.''',
+]
+
+# Cobertura EXIGENTE donde el fallo es de custodia, y laxa en el resto. No se
+# pone un umbral global alto: obligaria a escribir pruebas de relleno sobre
+# codigo que no las merece, y treinta pruebas que prueban lo que importa valen
+# mas que trescientas que prueban getters.
+#
+# El umbral por fichero se verifica en CI con `coverage report --include`, no
+# aqui: `fail_under` es global y no admite umbrales distintos por ruta.
+fail_under = 0
