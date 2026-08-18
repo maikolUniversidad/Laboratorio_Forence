@@ -308,7 +308,7 @@ atómico y una revisión.
 | 2 | Separar el frontend; OpenAPI como contrato | **Hecho** |
 | 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | **Hecho** |
 | 4 | Unificar el chunking duplicado en `shared/chunking/` | **Hecho** |
-| 5 | Modelo de datos MongoDB (`docs/modelo-datos.md`) | Pendiente |
+| 5 | Modelo de datos MongoDB ([`docs/modelo-datos.md`](docs/modelo-datos.md)) | **Propuesta escrita**, pendiente de revisión |
 | 6 | Capa de datos, migración SQLite→Mongo, retirar Qdrant | Pendiente |
 | 7 | Los 10 servicios fantasma → módulos; ARQ; reorganizar `k8s/` | Pendiente |
 | 8 | Testing: aislamiento, custodia, frontera, golden tests | Pendiente |
@@ -361,6 +361,10 @@ Anotada aquí para que no se pierda, no para excusarla:
   Las dos primeras **desaparecen solas en el Bloque 7**: al pasar a módulos en proceso,
   verificar un token y escribir en la bitácora dejan de ser llamadas HTTP. Adelantarlas
   ahora sería unificar cuatro clientes HTTP que están a punto de no existir.
+- **`$vectorSearch` no existe en MongoDB Community.** El [ADR 0002](docs/adr/0002-mongodb.md)
+  justifica retirar Qdrant apoyándose en esa función, que es de Atlas o de Enterprise
+  Advanced — no del servidor Community autoalojado, y Zona 1 es air-gap. Decisión
+  bloqueante del Bloque 6, planteada en [`docs/modelo-datos.md`](docs/modelo-datos.md).
 - **Cero CI.** Bloque 9.
 
 ## Decisiones de arquitectura
