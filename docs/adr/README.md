@@ -22,6 +22,7 @@ leyendo el fuente.
 | [0007](0007-arq-redis.md) | ARQ sobre Redis para el trabajo largo | Aceptado |
 | [0008](0008-uv-lockfile.md) | `uv` con lockfile | Aceptado |
 | [0009](0009-modelo-de-acceso-zona3.md) | Modelo de acceso a Zona 3: dispositivo, persona y consulta | Aceptado |
+| [0010](0010-qdrant-para-vectores.md) | Qdrant para vectores; modifica el ADR 0002 | Aceptado |
 
 ## Cómo escribir uno
 

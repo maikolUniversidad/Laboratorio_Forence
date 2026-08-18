@@ -17,6 +17,7 @@ NS_MONITOR  := lab-monitoring
 .PHONY: deps-lock deps-sync deps-export deps-tree
 .PHONY: openapi openapi-check
 .PHONY: test
+.PHONY: migrar-mongo migrar-verificar
 .PHONY: zona0-up zona0-down zona0-status recoleccion-extraer \
         recoleccion-vectorizar recoleccion-exportar recoleccion-verificar
 
@@ -54,6 +55,10 @@ help:
 	@echo "    make recoleccion-vectorizar   Vectoriza pendientes"
 	@echo "    make recoleccion-exportar     Empaqueta corpus 0->2 (DESTINO= ETIQUETA=)"
 	@echo "    make recoleccion-verificar    Verifica un paquete en Zona 2 (PAQUETE=)"
+	@echo ""
+	@echo "  Migracion de datos:"
+	@echo "    make migrar-mongo       SQLite -> MongoDB (idempotente, reanudable)"
+	@echo "    make migrar-verificar   Solo verifica conteos e integridad"
 	@echo ""
 	@echo "  Setup inicial:"
 	@echo "    make tls-gen          Genera PKI completa (CA + certs por servicio)"
@@ -214,6 +219,18 @@ ifndef PAQUETE
 endif
 	@echo "[0->2] Verificando integridad antes de sacar de cuarentena..."
 	@cd $(RECOLECCION) && $(PYTHON) scripts/exportar_corpus.py --verificar $(PAQUETE)
+
+# ── MIGRACION DE DATOS ─────────────────────────────────────────────────────
+# Idempotente y reanudable: sobre ~14M de registros, un proceso que haya que
+# reiniciar desde cero ante cualquier corte no es utilizable.
+
+migrar-mongo:
+	@echo "[MIGRACION] SQLite -> MongoDB. Reanuda desde el progreso guardado."
+	@$(PYTHON) scripts/migrar-sqlite-a-mongo.py $(if $(SQLITE),--sqlite $(SQLITE)) $(if $(SOLO),--solo $(SOLO))
+
+migrar-verificar:
+	@echo "[MIGRACION] Verificando conteos e integridad..."
+	@$(PYTHON) scripts/migrar-sqlite-a-mongo.py $(if $(SQLITE),--sqlite $(SQLITE)) --solo-verificar
 
 # ── SETUP INICIAL ─────────────────────────────────────────────────────────────
 

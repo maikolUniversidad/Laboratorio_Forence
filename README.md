@@ -162,7 +162,8 @@ exacto se produjo un informe.
 |---|---|---|
 | API | FastAPI + Pydantic v2 | |
 | Servidor | Uvicorn | |
-| Base de datos | MongoDB | Sustituye a Qdrant y PostgreSQL; búsqueda vectorial nativa con `$vectorSearch` ([ADR 0002](docs/adr/0002-mongodb.md)) |
+| Base de datos | MongoDB | Sustituye a PostgreSQL y al SQLite del recolector ([ADR 0002](docs/adr/0002-mongodb.md)) |
+| Vectores | **Qdrant** | Se conserva: `$vectorSearch` es de Atlas, no de Community ([ADR 0010](docs/adr/0010-qdrant-para-vectores.md)) |
 | Grafo | **Neo4j Community** | Enterprise es comercial de pago ([ADR 0003](docs/adr/0003-neo4j-community.md)) |
 | Objetos | MinIO (WORM) | Blobs de evidencia. **Nunca GridFS**: hasta 200 TB por caso |
 | Driver Mongo | API asíncrono de PyMongo 4.9+ | **No Motor**: deprecado desde mayo 2025, EOL mayo 2026 ([ADR 0006](docs/adr/0006-pymongo-async.md)) |
@@ -309,7 +310,7 @@ atómico y una revisión.
 | 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | **Hecho** |
 | 4 | Unificar el chunking duplicado en `shared/chunking/` | **Hecho** |
 | 5 | Modelo de datos MongoDB ([`docs/modelo-datos.md`](docs/modelo-datos.md)) | **Propuesta escrita**, pendiente de revisión |
-| 6 | Capa de datos, migración SQLite→Mongo, retirar Qdrant | Pendiente |
+| 6 | Capa de datos, migración SQLite→Mongo, retirar PostgreSQL | **Hecho** |
 | 7 | Los 10 servicios fantasma → módulos; ARQ; reorganizar `k8s/` | Pendiente |
 | 8 | Testing: aislamiento, custodia, frontera, golden tests | Pendiente |
 | 9 | CI/CD offline (Harbor + devpi), escaneo de secretos | Pendiente |
@@ -361,10 +362,9 @@ Anotada aquí para que no se pierda, no para excusarla:
   Las dos primeras **desaparecen solas en el Bloque 7**: al pasar a módulos en proceso,
   verificar un token y escribir en la bitácora dejan de ser llamadas HTTP. Adelantarlas
   ahora sería unificar cuatro clientes HTTP que están a punto de no existir.
-- **`$vectorSearch` no existe en MongoDB Community.** El [ADR 0002](docs/adr/0002-mongodb.md)
-  justifica retirar Qdrant apoyándose en esa función, que es de Atlas o de Enterprise
-  Advanced — no del servidor Community autoalojado, y Zona 1 es air-gap. Decisión
-  bloqueante del Bloque 6, planteada en [`docs/modelo-datos.md`](docs/modelo-datos.md).
+- **`postgres.yml` sigue en el árbol pero fuera del `kustomization`.** No se borra hasta
+  que la migración se haya ejecutado y verificado en el entorno real: borrarlo antes
+  dejaría sin camino de vuelta si la verificación descuadra.
 - **Cero CI.** Bloque 9.
 
 ## Decisiones de arquitectura

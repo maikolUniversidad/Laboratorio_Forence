@@ -6,11 +6,17 @@ namespace: lab-zona1
 resources:
   # Infraestructura base (stateful)
   - infra/vault.yml
-  - infra/postgres.yml
+  - infra/mongodb.yml      # sustituye a PostgreSQL y al SQLite del recolector (ADR 0002)
   - infra/minio.yml
   - infra/kafka.yml
   - infra/redis.yml
-  - infra/qdrant.yml       # contiene Qdrant + Neo4j
+  - infra/qdrant.yml       # solo vectores (ADR 0010)
+  - infra/neo4j.yml        # separado de qdrant.yml, que mentia sobre su contenido
+
+  # infra/postgres.yml retirado: lo sustituye MongoDB (ADR 0002). El manifiesto
+  # sigue en el arbol y sin desplegar hasta que la migracion se haya ejecutado y
+  # verificado en el entorno real (scripts/migrar-sqlite-a-mongo.py). Borrarlo
+  # antes dejaria sin camino de vuelta si la verificacion descuadra.
 
   # Servicios core (seguridad y auditoría)
   - core/auth-service.yml

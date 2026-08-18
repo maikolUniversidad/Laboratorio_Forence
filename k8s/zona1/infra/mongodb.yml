@@ -1,0 +1,138 @@
+# =============================================================================
+# MongoDB Community — base documental de Zona 1.
+#
+# Sustituye a PostgreSQL y al SQLite del recolector (ADR 0002). NO guarda
+# vectores: eso es Qdrant (ADR 0010). NO guarda blobs de evidencia: eso es MinIO
+# con esquema WORM, y nunca GridFS — hablamos de hasta 200 TB por caso.
+#
+# Replica set de un solo miembro. No es alta disponibilidad: las transacciones
+# multi-documento de Mongo EXIGEN replica set, y las necesitamos donde importan
+# (firma del perito, escritura de custodia). En air-gap la disponibilidad se
+# resuelve con respaldo y restauracion, no con replicas.
+# =============================================================================
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongodb
+  namespace: lab-zona1
+  labels:
+    app: mongodb
+    tier: infra
+spec:
+  serviceName: mongodb-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mongodb
+  template:
+    metadata:
+      labels:
+        app: mongodb
+        tier: infra
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "lab-services"
+        vault.hashicorp.com/agent-inject-secret-mongo: "secret/data/lab-services/mongodb"
+    spec:
+      serviceAccountName: vault-auth
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mongodb
+          image: mongo:7.0
+          args:
+            - --replSet
+            - rs0
+            - --bind_ip_all
+            - --tlsMode
+            - requireTLS
+            - --tlsCertificateKeyFile
+            - /tls/mongodb.pem
+            - --tlsCAFile
+            - /tls/ca.crt
+            # Auditoria nativa NO disponible: es exclusiva de Enterprise. La
+            # bitacora de acceso a datos la lleva el modulo `audit` en la
+            # aplicacion. Percona Server for MongoDB la traeria bajo licencia
+            # abierta — evaluado en docs/percona-evaluacion.md, sin adoptar.
+          ports:
+            - containerPort: 27017
+              name: mongo
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME_FILE
+              value: /vault/secrets/mongo-user
+            - name: MONGO_INITDB_ROOT_PASSWORD_FILE
+              value: /vault/secrets/mongo-pass
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: mongodb-data
+              mountPath: /data/db
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+          resources:
+            requests:
+              cpu: "2"
+              memory: 16Gi
+            limits:
+              cpu: "8"
+              memory: 48Gi
+          livenessProbe:
+            exec:
+              command: ["mongosh", "--tls", "--tlsCAFile", "/tls/ca.crt",
+                        "--eval", "db.adminCommand('ping')"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: tls
+          secret:
+            secretName: mongodb-tls
+  volumeClaimTemplates:
+    - metadata:
+        name: mongodb-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: nvme-fast
+        resources:
+          requests:
+            # Dimensionado por el corpus declarado en
+            # services/recoleccion/scripts/extraccion_completa.py: ~14M registros
+            # entre SECOP, SUIFP, SGR, CUIPO, Contraloria y Registraduria. Los
+            # vectores NO cuentan aqui: van a Qdrant.
+            storage: 4Ti
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb
+  namespace: lab-zona1
+spec:
+  selector:
+    app: mongodb
+  ports:
+    - name: mongo
+      port: 27017
+      targetPort: 27017
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-headless
+  namespace: lab-zona1
+spec:
+  clusterIP: None
+  selector:
+    app: mongodb
+  ports:
+    - name: mongo
+      port: 27017
