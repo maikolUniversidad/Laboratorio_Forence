@@ -55,6 +55,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: JWT_ALGORITHM
               value: RS256
             - name: ALLOWED_ZONES
@@ -162,6 +168,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: AUTH_SERVICE_URL
               value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
             # El codigo lee RESULTS_STORE_PATH, no RESULTS_MOUNT. Con el nombre
@@ -273,6 +285,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: AUTH_SERVICE_URL
               value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
             - name: RESULTS_MOUNT
@@ -369,6 +387,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: AUTH_SERVICE_URL
               value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
             - name: RESULTS_MOUNT
@@ -484,6 +508,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: AUDIT_LOG_PATH
               value: /worm/audit-zona3.jsonl
             - name: AUDIT_HASH_CHAIN

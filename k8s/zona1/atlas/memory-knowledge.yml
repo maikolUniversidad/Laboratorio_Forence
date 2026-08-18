@@ -48,6 +48,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: REDIS_URL
               value: "rediss://redis.lab-zona1.svc.cluster.local:6380"
             - name: QDRANT_URL
@@ -144,6 +150,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: NEO4J_URL
               value: "bolt://neo4j.lab-zona1.svc.cluster.local:7687"
             - name: QDRANT_URL

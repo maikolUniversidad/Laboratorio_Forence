@@ -18,13 +18,21 @@ import httpx
 
 from app.schemas import ToolCall
 
+from shared.tls import verificacion_tls
+
 KNOWLEDGE_URL = os.getenv("KNOWLEDGE_SERVICE_URL", "http://knowledge-service:8103")
 CORRELATION_URL = os.getenv("CORRELATION_SERVICE_URL", "http://correlation-service:8203")
 ALERT_URL = os.getenv("ALERT_SERVICE_URL", "http://alert-service:8204")
 MULTICASE_URL = os.getenv("MULTICASE_SERVICE_URL", "http://multi-case:8303")
 SECOP_URL = os.getenv("SECOP_SERVICE_URL", "http://secop-analysis:8302")
 FORENSIC_URL = os.getenv("FORENSIC_SERVICE_URL", "http://forensic-digital:8301")
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False
+# La confianza TLS se resuelve por llamada en shared/tls.py.
+#
+# Aqui habia `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`: si la
+# variable no estaba definida -y no lo esta por defecto en ninguna parte- toda
+# llamada HTTPS de este servicio corria sin verificar, en silencio. Los
+# manifiestos de Zona 1 apuntan a https:// en todas partes, asi que la PKI del
+# laboratorio estaba siendo decorativa en el despliegue real.
 TIMEOUT = float(os.getenv("TOOL_TIMEOUT_SECONDS", "30"))
 
 # Token de servicio inyectado por Vault. Zero Trust también entre agentes.
@@ -37,7 +45,7 @@ def _headers() -> dict[str, str]:
 
 async def _get(url: str, params: dict | None = None) -> tuple[bool, Any]:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT, verify=TLS_VERIFY) as client:
+        async with httpx.AsyncClient(timeout=TIMEOUT, verify=verificacion_tls(url)) as client:
             resp = await client.get(url, params=params, headers=_headers())
             resp.raise_for_status()
             return True, resp.json()
@@ -47,7 +55,7 @@ async def _get(url: str, params: dict | None = None) -> tuple[bool, Any]:
 
 async def _post(url: str, body: dict) -> tuple[bool, Any]:
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT, verify=TLS_VERIFY) as client:
+        async with httpx.AsyncClient(timeout=TIMEOUT, verify=verificacion_tls(url)) as client:
             resp = await client.post(url, json=body, headers=_headers())
             resp.raise_for_status()
             return True, resp.json()

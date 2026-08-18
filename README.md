@@ -17,7 +17,7 @@ producto, es una restricción de ingeniería, y aparece en el código.
 
 ### Reglas inderogables
 
-Ninguna de estas cinco se negocia. Si una tarea choca con alguna, la tarea está mal
+Ninguna de estas seis se negocia. Si una tarea choca con alguna, la tarea está mal
 planteada.
 
 #### 1. Human-in-the-loop
@@ -54,7 +54,18 @@ Se implementa con **dos barreras independientes**, nunca una sola capa
 (ver [ADR 0003](docs/adr/0003-neo4j-community.md)). La suite de tests de aislamiento es
 bloqueante: si no pasa, no se despliega nada.
 
-#### 5. Nada que requiera red dentro de Zona 1
+#### 5. Ninguna configuración ausente degrada un control de seguridad
+
+Si falta la clave, el bundle de CA o el certificado, el servicio **falla**. Nunca sigue
+funcionando "sin verificar".
+
+Esta regla se escribió después de encontrar el mismo defecto tres veces: `auth-service`
+aceptaba cualquier firma JWT si no encontraba la clave pública; ocho ficheros de Zona 1
+hacían `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`; y los siete scrapers de
+Zona 0 llevaban `verify=False`. En los tres casos el disparador era una variable ausente
+o un fichero que no estaba — nunca una decisión.
+
+#### 6. Nada que requiera red dentro de Zona 1
 
 Zona 1 es air-gap total. El error más grave que se puede cometer en este repositorio es
 colocar código que abre una conexión a internet dentro de Zona 1. Los scrapers usan
@@ -333,7 +344,12 @@ Anotada aquí para que no se pierda, no para excusarla:
 - **Nadie sirve el frontend en Zona 3 todavía.** El nginx del gateway devuelve 404 en
   `location /`. Lo natural es que sirva ahí el bundle de `lab-forense-frontend`, en el
   mismo origen que proxea la API — así no hace falta CORS. Bloque 7.
-- **Cero tests y cero CI.** Bloques 8 y 9.
+- **`tls-gen.sh` no crea los secretos de Kubernetes.** Genera la PKI en disco, pero los
+  `Secret` con `secretName: <servicio>-tls` se crean aparte, y **deben incluir `ca.crt`**
+  ademas del par del servicio: sin el, `TLS_CA_BUNDLE=/tls/ca.crt` apunta a un fichero
+  ausente y el servicio falla al primer HTTPS — que es el comportamiento correcto, pero
+  hay que aportarle el fichero.
+- **Cero CI.** Bloque 9.
 
 ## Decisiones de arquitectura
 

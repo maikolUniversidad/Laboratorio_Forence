@@ -17,6 +17,8 @@ from typing import Any, Literal
 
 import httpx
 
+from shared.tls import verificacion_tls
+
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "stub").lower()
 LLM_URL = os.getenv("LLM_URL", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "llama3.1:70b")
@@ -24,7 +26,13 @@ LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0"))
 LLM_SEED = int(os.getenv("LLM_SEED", "42"))
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
 LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1200"))
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False
+# La confianza TLS se resuelve por llamada en shared/tls.py.
+#
+# Aqui habia `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`: si la
+# variable no estaba definida -y no lo esta por defecto en ninguna parte- toda
+# llamada HTTPS de este servicio corria sin verificar, en silencio. Los
+# manifiestos de Zona 1 apuntan a https:// en todas partes, asi que la PKI del
+# laboratorio estaba siendo decorativa en el despliegue real.
 
 Role = Literal["system", "user", "assistant", "tool"]
 
@@ -83,7 +91,7 @@ async def chat(
     temp = LLM_TEMPERATURE if temperature is None else temperature
 
     try:
-        async with httpx.AsyncClient(timeout=LLM_TIMEOUT, verify=TLS_VERIFY) as client:
+        async with httpx.AsyncClient(timeout=LLM_TIMEOUT, verify=verificacion_tls(LLM_URL)) as client:
             if LLM_PROVIDER == "ollama":
                 body: dict[str, Any] = {
                     "model": LLM_MODEL,

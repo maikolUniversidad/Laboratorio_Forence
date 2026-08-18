@@ -22,6 +22,8 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Annotated
 
+from shared.tls import verificacion_tls
+
 from .schemas import (
     AlertDecision,
     AlertValidation,
@@ -112,7 +114,7 @@ async def _security_headers(request: Request, call_next):
 async def _verify_token(token: str) -> dict:
     """Consulta a auth-service y devuelve los claims. Lanza 401 si no vale."""
     try:
-        async with httpx.AsyncClient(timeout=AUTH_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=AUTH_TIMEOUT, verify=verificacion_tls(AUTH_SERVICE_URL)) as client:
             resp = await client.post(f"{AUTH_SERVICE_URL}/auth/verify", json={"token": token})
     except Exception as err:  # noqa: BLE001
         raise HTTPException(503, f"Servicio de autenticación no disponible: {err}") from err
@@ -159,7 +161,7 @@ async def create_session(body: LoginRequest, request: Request) -> SessionRespons
     resultado.
     """
     try:
-        async with httpx.AsyncClient(timeout=AUTH_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=AUTH_TIMEOUT, verify=verificacion_tls(AUTH_SERVICE_URL)) as client:
             resp = await client.post(
                 f"{AUTH_SERVICE_URL}/auth/login",
                 json=body.model_dump(),
@@ -332,7 +334,7 @@ async def _audit(
     # en CADA petición cuando audit-service no responde, y el portal entero se
     # arrastra: el ingreso tarda segundos y el grafo se queda en "Cargando…".
     try:
-        async with httpx.AsyncClient(timeout=AUDIT_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=AUDIT_TIMEOUT, verify=verificacion_tls(AUDIT_SERVICE_URL)) as client:
             await client.post(f"{AUDIT_SERVICE_URL}/audit/log", json=payload)
     except Exception as err:  # noqa: BLE001
         # El log de auditoría es el registro que vale jurídicamente. Que el

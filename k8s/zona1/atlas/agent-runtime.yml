@@ -49,6 +49,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            # Los servicios verifican TLS contra la CA del laboratorio y ya no
+            # degradan a "sin verificar" si esta variable falta: fallan
+            # (shared/tls.py). El fichero llega en el secreto de TLS montado en
+            # /tls, que DEBE incluir ca.crt ademas del par del servicio.
+            - name: TLS_CA_BUNDLE
+              value: "/tls/ca.crt"
             - name: ORCHESTRATOR_URL
               value: "https://orchestrator.lab-zona1.svc.cluster.local:8100"
             - name: KAFKA_BROKERS

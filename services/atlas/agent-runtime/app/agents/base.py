@@ -23,7 +23,15 @@ from pydantic import BaseModel
 
 from app.schemas import AgentDescriptor, AgentResult, ToolCall
 
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False
+from shared.tls import verificacion_tls
+
+# La confianza TLS se resuelve por llamada en shared/tls.py.
+#
+# Aqui habia `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`: si la
+# variable no estaba definida -y no lo esta por defecto en ninguna parte- toda
+# llamada HTTPS de este servicio corria sin verificar, en silencio. Los
+# manifiestos de Zona 1 apuntan a https:// en todas partes, asi que la PKI del
+# laboratorio estaba siendo decorativa en el despliegue real.
 SERVICE_TIMEOUT = float(os.getenv("AGENT_SERVICE_TIMEOUT_SECONDS", "120"))
 SERVICE_TOKEN = os.getenv("SERVICE_TOKEN", "")
 
@@ -123,7 +131,7 @@ class ServiceBackedAgent(ForensicAgent):
         started = time.perf_counter()
         headers = {"Authorization": f"Bearer {SERVICE_TOKEN}"} if SERVICE_TOKEN else {}
         try:
-            async with httpx.AsyncClient(timeout=SERVICE_TIMEOUT, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=SERVICE_TIMEOUT, verify=verificacion_tls(self.service_url)) as client:
                 resp = await client.post(f"{self.service_url}{path}", json=body, headers=headers)
                 resp.raise_for_status()
                 took = int((time.perf_counter() - started) * 1000)

@@ -37,6 +37,8 @@ from app.schemas import (
 )
 from app.vectors import EMBEDDING_MODEL, VectorBackend
 
+from shared.tls import verificacion_tls
+
 KB_PATH = Path(os.getenv("KB_PATH", "/kb"))
 KB_VERSION = os.getenv("KB_VERSION", "kb-patrones-v1.0")
 REQUIRE_AUTH = os.getenv("REQUIRE_AUTH", "true").lower() == "true"
@@ -64,7 +66,7 @@ async def _require_auth(
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=10, verify=os.getenv("TLS_CA_BUNDLE", "") or False) as client:
+        async with httpx.AsyncClient(timeout=10, verify=verificacion_tls(AUTH_SERVICE_URL)) as client:
             resp = await client.post(
                 f"{AUTH_SERVICE_URL}/auth/verify", json={"token": credentials.credentials}
             )

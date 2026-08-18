@@ -20,6 +20,8 @@ from minio.sseconfig import SseCustomerKey
 from pydantic import BaseModel
 from typing import Annotated
 
+from shared.tls import verificacion_tls
+
 app = FastAPI(title="Ingestion Service", docs_url=None, redoc_url=None)
 
 bearer = HTTPBearer()
@@ -153,7 +155,7 @@ def _compute_hashes(data: bytes) -> tuple[str, str]:
 
 
 async def _verify_token(token: str) -> dict:
-    async with httpx.AsyncClient(verify=False) as client:
+    async with httpx.AsyncClient(verify=verificacion_tls(AUTH_SERVICE_URL)) as client:
         resp = await client.post(f"{AUTH_SERVICE_URL}/auth/verify", json={"token": token})
     if resp.status_code != 200:
         raise HTTPException(401, "Token inválido")
@@ -177,7 +179,7 @@ async def _log_audit(event_type: str, actor_id: str, actor_role: str,
         "details": details,
     }
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(verify=verificacion_tls(AUDIT_SERVICE_URL)) as client:
             await client.post(f"{AUDIT_SERVICE_URL}/audit/log", json=payload)
     except Exception:
         pass  # Auditoría falla silenciosamente pero el error sí se loguea a nivel OS
