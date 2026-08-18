@@ -15,6 +15,7 @@ NS_INFRA    := lab-infra
 NS_MONITOR  := lab-monitoring
 
 .PHONY: deps-lock deps-sync deps-export deps-tree
+.PHONY: openapi openapi-check
 
 .PHONY: help init-secrets tls-gen vault-init vault-unseal vault-status \
         zona1-up zona1-down zona1-status zona1-restart \
@@ -34,6 +35,10 @@ help:
 	@echo "    make deps-lock        Regenera uv.lock (REQUIERE RED - fuera de Zona 1)"
 	@echo "    make deps-export      Regenera los requirements*.txt desde el lock"
 	@echo "    make deps-tree        Arbol de dependencias resueltas"
+	@echo ""
+	@echo "  Contrato con el frontend:"
+	@echo "    make openapi          Genera contracts/*.openapi.json (contrato unico)"
+	@echo "    make openapi-check    Falla si el contrato guardado no coincide con el codigo"
 	@echo ""
 	@echo "  Setup inicial:"
 	@echo "    make tls-gen          Genera PKI completa (CA + certs por servicio)"
@@ -113,6 +118,21 @@ shared/requirements-base.txt: uv.lock pyproject.toml
 
 deps-tree:
 	@$(UV) tree
+
+# ── CONTRATO CON EL FRONTEND ────────────────────────────────────────────────
+# contracts/*.openapi.json es el UNICO contrato con el repositorio del frontend
+# (ADR 0005). Se versiona: su diff es lo que revisa quien cambia la API.
+
+PYTHON ?= python
+
+openapi:
+	@$(PYTHON) scripts/export-openapi.py --all
+
+# Para CI: no escribe, solo comprueba. Si un endpoint cambio y nadie regenero el
+# contrato, el frontend estaria generando su cliente contra una API que ya no
+# existe. Mejor que falle aqui.
+openapi-check:
+	@$(PYTHON) scripts/export-openapi.py --all --check
 
 # ── SETUP INICIAL ─────────────────────────────────────────────────────────────
 

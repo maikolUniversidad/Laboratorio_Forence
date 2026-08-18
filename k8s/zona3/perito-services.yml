@@ -164,8 +164,16 @@ spec:
           env:
             - name: AUTH_SERVICE_URL
               value: "https://auth-zona3.lab-zona3.svc.cluster.local:8400"
-            - name: RESULTS_MOUNT
+            # El codigo lee RESULTS_STORE_PATH, no RESULTS_MOUNT. Con el nombre
+            # anterior la variable se ignoraba y valia el valor por defecto, que
+            # daba la casualidad de ser el mismo: funcionaba por coincidencia.
+            - name: RESULTS_STORE_PATH
               value: /mnt/results
+            # CORS deshabilitado a proposito: el nginx de Zona 3 sirve el bundle
+            # del frontend en el mismo origen que proxea la API. Vacio = solo
+            # mismo origen. Ver services/perito/case-portal/app/main.py.
+            - name: ALLOWED_ORIGINS
+              value: ""
             - name: AUDIT_SERVICE_URL
               value: "https://audit-zona3.lab-zona3.svc.cluster.local:8405"
           volumeMounts:

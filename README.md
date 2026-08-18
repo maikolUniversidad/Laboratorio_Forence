@@ -218,10 +218,10 @@ Overlay de desarrollo: recursos reducidos, sin GPU.
 `make help` lista la operación completa.
 
 > **Nota.** El repositorio está a mitad de una migración planificada por bloques (ver
-> abajo). `make deps-*`, `zona1-*`, `zona3-*` y `dev-*` funcionan hoy; `make zona0-up`
-> llega con el Bloque 3 y `make openapi` con el Bloque 2. Este README describe la
-> arquitectura **objetivo**, que es la que gobierna las decisiones — no un inventario de
-> lo ya construido.
+> abajo). `make deps-*`, `make openapi`, `zona1-*`, `zona3-*` y `dev-*` funcionan hoy;
+> `make zona0-up` llega con el Bloque 3. Este README describe la arquitectura
+> **objetivo**, que es la que gobierna las decisiones — no un inventario de lo ya
+> construido.
 
 ### El contrato con el frontend
 
@@ -229,9 +229,19 @@ Overlay de desarrollo: recursos reducidos, sin GPU.
 make openapi
 ```
 
-Genera y versiona `openapi.json`. Es el **único** contrato con el repositorio del
-frontend. De sus `operation_id` salen los nombres de las funciones del cliente
-TypeScript, así que son explícitos y estables: no cambian solos.
+Genera `contracts/case-portal.openapi.json`, que se versiona en el repositorio. Es el
+**único** contrato con `lab-forense-frontend`. De sus `operation_id` salen los nombres de
+las funciones del cliente TypeScript, así que son explícitos y estables: no cambian
+solos.
+
+`make openapi-check` no escribe: falla si el contrato guardado ya no coincide con el
+código. Va en CI, porque un contrato desactualizado significa que el frontend está
+generando su cliente contra una API que ya no existe.
+
+El generador **verifica además de exportar**. Rechaza cualquier operación sin
+`response_model`, sin `tags`, o con un `operation_id` autogenerado por FastAPI a partir
+del nombre de la función Python — porque entonces renombrar un handler rompería el
+frontend en silencio.
 
 ---
 
@@ -245,6 +255,7 @@ services/          Servicios actuales (en migración a modules/ — ver ADR 0004
   specialized/     secop-analysis
   perito/          case-portal
   recoleccion/     Zona 0 — scrapers Selenium
+contracts/         openapi.json versionado — el contrato con el frontend
 shared/            Código transversal: modelos, cripto, chunking
 k8s/               Kustomize: base, overlays dev/prod, network policies, RBAC
 infrastructure/    Vault, nginx, Prometheus
@@ -284,7 +295,7 @@ atómico y una revisión.
 |---|---|---|
 | 0 | Rama, README, ADRs, dependencias con `uv` | **Hecho** |
 | 1 | Neo4j Enterprise → Community | **Hecho** |
-| 2 | Separar el frontend; OpenAPI como contrato | Pendiente |
+| 2 | Separar el frontend; OpenAPI como contrato | **Hecho** |
 | 3 | Absorber el recolector como Zona 0 (`k8s/zona0/`, frontera 0→2) | Pendiente |
 | 4 | Unificar el chunking duplicado en `shared/chunking/` | Pendiente |
 | 5 | Modelo de datos MongoDB (`docs/modelo-datos.md`) | Pendiente |
@@ -312,6 +323,9 @@ Anotada aquí para que no se pierda, no para excusarla:
   ([ADR 0003](docs/adr/0003-neo4j-community.md)).
 - **Variables de memoria de Neo4j con nomenclatura 4.x** (`dbms.memory.heap.*`), que la
   versión 5 solo acepta por capa de compatibilidad. Bloque 7.
+- **Nadie sirve el frontend en Zona 3 todavía.** El nginx del gateway devuelve 404 en
+  `location /`. Lo natural es que sirva ahí el bundle de `lab-forense-frontend`, en el
+  mismo origen que proxea la API — así no hace falta CORS. Bloque 7.
 - **Cero tests y cero CI.** Bloques 8 y 9.
 
 ## Decisiones de arquitectura
