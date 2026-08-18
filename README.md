@@ -71,7 +71,7 @@ Cuatro zonas con fronteras duras. El corte no es organizativo, es de seguridad.
 | **0** | Recolección | DMZ **con** internet | Scrapers de fuentes públicas colombianas. Exporta corpus validado y hasheado |
 | **2** | Traslado | Ninguna — medio físico | Disco cifrado, verificación SHA-256, cuarentena |
 | **1** | Laboratorio | **Air-gap total** | GPU, evidencia, LLM local (Ollama/vLLM), agentes, correlación |
-| **3** | Acceso | On-premise aislado | Solo resultados, **nunca** evidencia. WAF, MFA, VPN, TLS |
+| **3** | Acceso | On-premise aislado | Solo resultados, **nunca** evidencia. WAF, TLS, y el modelo de acceso del [ADR 0009](docs/adr/0009-modelo-de-acceso-zona3.md) |
 
 El flujo es unidireccional: `0 → 2 → 1 → 3`. Zona 1 nunca contesta hacia Zona 0, y
 Zona 3 nunca alcanza la evidencia.

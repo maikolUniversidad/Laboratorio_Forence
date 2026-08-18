@@ -21,6 +21,7 @@ leyendo el fuente.
 | [0006](0006-pymongo-async.md) | PyMongo async, no Motor | Aceptado |
 | [0007](0007-arq-redis.md) | ARQ sobre Redis para el trabajo largo | Aceptado |
 | [0008](0008-uv-lockfile.md) | `uv` con lockfile | Aceptado |
+| [0009](0009-modelo-de-acceso-zona3.md) | Modelo de acceso a Zona 3: dispositivo, persona y consulta | Aceptado |
 
 ## Cómo escribir uno
 
