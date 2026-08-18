@@ -16,7 +16,7 @@ leyendo el fuente.
 | [0001](0001-backend-python-fastapi.md) | Backend en Python con FastAPI | Aceptado |
 | [0002](0002-mongodb.md) | MongoDB como base de datos única | Aceptado |
 | [0003](0003-neo4j-community.md) | Neo4j Community + aislamiento en aplicación | Aceptado |
-| [0004](0004-granularidad-despliegue.md) | Cuatro desplegables, dieciséis módulos | Aceptado |
+| [0004](0004-granularidad-despliegue.md) | Cuatro desplegables, dieciocho módulos | Aceptado |
 | [0005](0005-separacion-front-back.md) | Frontend aparte, OpenAPI como contrato | Aceptado |
 | [0006](0006-pymongo-async.md) | PyMongo async, no Motor | Aceptado |
 | [0007](0007-arq-redis.md) | ARQ sobre Redis para el trabajo largo | Aceptado |

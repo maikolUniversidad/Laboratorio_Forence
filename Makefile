@@ -17,6 +17,7 @@ NS_MONITOR  := lab-monitoring
 .PHONY: deps-lock deps-sync deps-export deps-tree
 .PHONY: openapi openapi-check
 .PHONY: test
+.PHONY: fronteras
 .PHONY: migrar-mongo migrar-verificar
 .PHONY: zona0-up zona0-down zona0-status recoleccion-extraer \
         recoleccion-vectorizar recoleccion-exportar recoleccion-verificar
@@ -45,6 +46,7 @@ help:
 	@echo "    make openapi-check    Falla si el contrato guardado no coincide con el codigo"
 	@echo ""
 	@echo "  Pruebas:"
+	@echo "    make fronteras        Verifica que ningun modulo importe a otro"
 	@echo "    make test             Ejecuta la suite (pytest)"
 	@echo ""
 	@echo "  Zona 0 - Recoleccion (UNICA zona con internet):"
@@ -158,6 +160,11 @@ openapi-check:
 
 test:
 	@$(UV) run --group dev python -m pytest tests/ -q
+
+# Sostiene la promesa del ADR 0004: sin esto, los modulos se enredan en seis meses
+# y `make split-repo` deja de ser viable.
+fronteras:
+	@$(PYTHON) scripts/verificar-fronteras.py
 
 # ── ZONA 0: RECOLECCION ──────────────────────────────────────────────────────
 # Namespace y despliegue SEPARADOS de Zona 1 a proposito: `make zona1-up` no

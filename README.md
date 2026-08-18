@@ -117,7 +117,7 @@ es ahí donde vive el aislamiento.
 
 ## Los cuatro desplegables
 
-Dieciséis módulos, cuatro procesos. Cada módulo tiene interfaz explícita y **es un
+Dieciocho módulos, cuatro procesos. Cada módulo tiene interfaz explícita y **es un
 microservicio futuro**: se extrae el día que demuestre necesitar escalado propio, no
 antes (ver [ADR 0004](docs/adr/0004-granularidad-despliegue.md)).
 
@@ -128,15 +128,26 @@ antes (ver [ADR 0004](docs/adr/0004-granularidad-despliegue.md)).
 | `gpu-worker` | 1 | Workers ARQ de embeddings e inferencia: escala por GPU, no por peticiones |
 | `portal-zona3` | 3 | Zona distinta, superficie expuesta, solo lectura de resultados |
 
-### Los dieciséis módulos de `lab-core`
+### Los dieciocho módulos de `lab-core`
 
 | Grupo | Módulos | Responsabilidad |
 |---|---|---|
-| Core | `auth`, `audit`, `policy` | Identidad, bitácora inmutable, reglas de acceso |
-| Atlas | `orchestrator`, `agent_runtime`, `knowledge`, `memory` | Plan del caso, ejecución de agentes, G-Brain/RAG, estado |
-| Pipeline | `ingestion`, `normalization`, `enrichment`, `correlation`, `alerting`, `reporting` | De evidencia cruda a informe |
-| Especializados | `secop`, `forensic_digital`, `multi_case` | Contratación, EXIF/coubicación, cruce entre expedientes |
-| Transversal | `boveda`, `entidades` | WORM + custodia; entidad canónica para el cruce |
+| Core (3) | `auth`, `audit`, `policy` | Identidad, bitácora inmutable, reglas de acceso |
+| Atlas (4) | `orchestrator`, `agent_runtime`, `knowledge`, `memory` | Plan del caso, ejecución de agentes, G-Brain/RAG, estado |
+| Pipeline (6) | `ingestion`, `normalization`, `enrichment`, `correlation`, `alerting`, `reporting` | De evidencia cruda a informe |
+| Especializados (3) | `secop`, `forensic_digital`, `multi_case` | Contratación, EXIF/coubicación, cruce entre expedientes |
+| Transversal (2) | `boveda`, `entidades` | WORM + custodia; entidad canónica para el cruce |
+
+Viven en [`modules/`](modules/) y se resuelven **por nombre**, con
+`modules.registro.obtener()`, nunca importándose entre sí — eso es lo que permite
+sustituir una llamada en proceso por una de red el día de la extracción sin tocar al
+consumidor. `python scripts/verificar-fronteras.py` lo verifica y falla el build si
+alguno cruza la frontera.
+
+De los dieciocho, **ocho tienen implementación parcial y diez estaban vacíos**: eran los
+servicios fantasma a los que `agent-runtime` despachaba por HTTP a puertos que nunca
+existieron. Ahora existen como módulos que cumplen el contrato y declaran con precisión
+qué falta, en vez de producir un error de conexión que no dice nada.
 
 **`entidades` es la pieza que hace posible correlacionar.** Es una colección canónica
 con NIT/cédula como llave natural, a la que apuntan tanto los registros de SECOP como
@@ -267,7 +278,8 @@ services/          Servicios actuales (en migración a modules/ — ver ADR 0004
   recoleccion/     Zona 0 — scrapers y frontera de exportación 0→2
 contracts/         openapi.json versionado — el contrato con el frontend
 tests/             Suite de pruebas (`make test`)
-shared/            Código transversal: modelos, cripto, chunking
+modules/           Los 18 módulos de lab-core, con frontera verificada
+shared/            Código transversal: modelos, cripto, chunking, datos, tareas
 k8s/               Kustomize: base, overlays dev/prod, network policies, RBAC
 infrastructure/    Vault, nginx, Prometheus
 scripts/           Operación: PKI, secretos, integridad, traslado
@@ -311,7 +323,7 @@ atómico y una revisión.
 | 4 | Unificar el chunking duplicado en `shared/chunking/` | **Hecho** |
 | 5 | Modelo de datos MongoDB ([`docs/modelo-datos.md`](docs/modelo-datos.md)) | **Propuesta escrita**, pendiente de revisión |
 | 6 | Capa de datos, migración SQLite→Mongo, retirar PostgreSQL | **Hecho** |
-| 7 | Los 10 servicios fantasma → módulos; ARQ; reorganizar `k8s/` | Pendiente |
+| 7 | Los 10 servicios fantasma → módulos; ARQ; reorganizar `k8s/` | **Hecho** |
 | 8 | Testing: aislamiento, custodia, frontera, golden tests | Pendiente |
 | 9 | CI/CD offline (Harbor + devpi), escaneo de secretos | Pendiente |
 
@@ -365,10 +377,24 @@ Anotada aquí para que no se pierda, no para excusarla:
 - **`postgres.yml` sigue en el árbol pero fuera del `kustomization`.** No se borra hasta
   que la migración se haya ejecutado y verificado en el entorno real: borrarlo antes
   dejaría sin camino de vuelta si la verificación descuadra.
-- **Cero CI.** Bloque 9.
+- **`k8s/` conserva los manifiestos por servicio** fuera del `kustomization`, igual que
+  `postgres.yml`. Se retiran cuando `lab-core` haya arrancado con los dieciocho módulos
+  en un entorno real.
+- **Cero CI.** Bloque 9 — y es donde `verificar-fronteras.py` y `openapi-check` pasan a
+  ser bloqueantes.
 
 ## Decisiones de arquitectura
 
 Están en [`docs/adr/`](docs/adr/). Si vas a cambiar algo estructural, léelas primero:
 casi todas registran una alternativa que se descartó por una razón que no es obvia
 desde el código.
+
+## Documentos de diseño
+
+- [`docs/diseno/sdd.md`](docs/diseno/sdd.md) — **qué es el sistema**: zonas, desplegables,
+  los dos espacios de datos, invariantes verificables y estado real frente al objetivo.
+- [`docs/diseno/tdd.md`](docs/diseno/tdd.md) — **cómo se ejecuta**: ATLAS, runtime de
+  agentes, los tres loops y el diseño del ejecutor de planes que todavía falta.
+
+Los ADR mandan sobre ambos: si un documento de diseño contradice un ADR aceptado, el
+documento está desactualizado.

@@ -10,17 +10,14 @@ G-Brain, y lo que permite auditar qué doctrina se usó en cada caso.
 """
 from __future__ import annotations
 
-from app.agents.base import ForensicAgent, RunContext, ServiceBackedAgent
+from app.agents.base import ForensicAgent, ModuleBackedAgent, RunContext
 from app.schemas import AgentCapability, AgentDescriptor, AgentResult, AgentRole
 from app.tools import kb_search
 
 
-class NormalizationAgent(ServiceBackedAgent):
+class NormalizationAgent(ModuleBackedAgent):
     """Parsea UFDR, Excel, correos y PDFs a un modelo común, con hash por registro."""
 
-    service_url_env = "NORMALIZATION_SERVICE_URL"
-    service_default_url = "http://normalization-service:8201"
-    run_path = "/normalize/case"
 
     @property
     def descriptor(self) -> AgentDescriptor:
@@ -40,12 +37,9 @@ class NormalizationAgent(ServiceBackedAgent):
         )
 
 
-class EnrichmentAgent(ServiceBackedAgent):
+class EnrichmentAgent(ModuleBackedAgent):
     """NER, resolución de alias y aplicación del léxico colombiano."""
 
-    service_url_env = "ENRICHMENT_SERVICE_URL"
-    service_default_url = "http://enrichment-service:8202"
-    run_path = "/enrich/case"
 
     @property
     def descriptor(self) -> AgentDescriptor:
@@ -66,12 +60,9 @@ class EnrichmentAgent(ServiceBackedAgent):
         )
 
 
-class ForensicDigitalAgent(ServiceBackedAgent):
+class ForensicDigitalAgent(ModuleBackedAgent):
     """Comunicaciones, ubicaciones, imágenes y metadatos."""
 
-    service_url_env = "FORENSIC_SERVICE_URL"
-    service_default_url = "http://forensic-digital:8301"
-    run_path = "/analyze/case"
 
     @property
     def descriptor(self) -> AgentDescriptor:
@@ -96,12 +87,9 @@ class ForensicDigitalAgent(ServiceBackedAgent):
         )
 
 
-class SecopAgent(ServiceBackedAgent):
+class SecopAgent(ModuleBackedAgent):
     """Anomalías de contratación pública y redes de contratistas."""
 
-    service_url_env = "SECOP_SERVICE_URL"
-    service_default_url = "http://secop-analysis:8302"
-    run_path = "/analyze/case"
 
     @property
     def descriptor(self) -> AgentDescriptor:
@@ -127,12 +115,9 @@ class SecopAgent(ServiceBackedAgent):
         )
 
 
-class MultiCaseAgent(ServiceBackedAgent):
+class MultiCaseAgent(ModuleBackedAgent):
     """Correlación entre los casos del acervo."""
 
-    service_url_env = "MULTICASE_SERVICE_URL"
-    service_default_url = "http://multi-case:8303"
-    run_path = "/correlate/case"
 
     @property
     def descriptor(self) -> AgentDescriptor:
@@ -158,12 +143,9 @@ class MultiCaseAgent(ServiceBackedAgent):
         )
 
 
-class AlertAgent(ServiceBackedAgent):
+class AlertAgent(ModuleBackedAgent):
     """Clasifica, prioriza y documenta las alertas. Siempre escala al perito."""
 
-    service_url_env = "ALERT_SERVICE_URL"
-    service_default_url = "http://alert-service:8204"
-    run_path = "/alerts/generate"
 
     @property
     def descriptor(self) -> AgentDescriptor:
@@ -195,12 +177,9 @@ class AlertAgent(ServiceBackedAgent):
         return result
 
 
-class ReportAgent(ServiceBackedAgent):
+class ReportAgent(ModuleBackedAgent):
     """Borrador del informe pericial vía RAG sobre alertas ya validadas."""
 
-    service_url_env = "REPORT_SERVICE_URL"
-    service_default_url = "http://report-service:8205"
-    run_path = "/report/draft"
 
     @property
     def descriptor(self) -> AgentDescriptor:

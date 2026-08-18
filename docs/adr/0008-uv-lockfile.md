@@ -52,7 +52,7 @@ el sistema, y se congela.
 
 **`pip-tools`.** Da lockfile con hashes, es maduro y no añade herramienta nueva sobre
 `pip`. Es una alternativa razonable. Se descarta porque no tiene noción de workspace ni de
-grupos de dependencias, y con dieciséis módulos que en algún momento serán paquetes
+grupos de dependencias, y con dieciocho módulos que en algún momento serán paquetes
 propios ([ADR 0004](0004-granularidad-despliegue.md)) haría falta un `requirements.in` por
 módulo compilado a mano. `uv` lo resuelve de fábrica y además es mucho más rápido, que
 importa cuando el árbol arrastra `torch`.

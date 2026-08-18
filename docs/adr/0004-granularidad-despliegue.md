@@ -1,4 +1,4 @@
-# ADR 0004 — Cuatro desplegables, dieciséis módulos
+# ADR 0004 — Cuatro desplegables, dieciocho módulos
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-08-17
@@ -24,7 +24,7 @@ Hay que decidir la granularidad real antes de seguir construyendo encima.
 
 ## Decisión
 
-**Cuatro desplegables, dieciséis módulos.**
+**Cuatro desplegables, dieciocho módulos.**
 
 | Desplegable | Zona | Razón de existir por separado |
 |---|---|---|
@@ -38,7 +38,7 @@ la red, `gpu-worker` por el eje de escalado, `portal-zona3` por la zona de segur
 `lab-core` es lo que queda. Ningún desplegable se justifica por "es un dominio distinto":
 eso es lo que justifica un **módulo**.
 
-Los dieciséis módulos de `lab-core` están en la tabla del README. Cada uno:
+Los dieciocho módulos de `lab-core` están en la tabla del README. Cada uno:
 
 - es un paquete `uv` con su propio `pyproject.toml`, su contrato explícito y sus tests;
 - **no importa nada interno de otro módulo** — solo su interfaz pública, y CI lo verifica:
@@ -76,13 +76,25 @@ se paga nunca.
 concurrentes y el worker por GPU disponible. Juntarlos obliga a replicar GPU para servir
 HTTP.
 
+## Nota sobre el recuento
+
+Este ADR y el README decían "dieciséis módulos" desde el Bloque 0. Son **dieciocho**:
+3 en Core, 4 en Atlas, 6 en Pipeline, 3 Especializados y 2 Transversales. El error venía
+del enunciado original, cuya propia tabla ya sumaba dieciocho, y se propagó al escribir la
+documentación sin recontar. Se detectó al generar los paquetes en el Bloque 7, cuando el
+catálogo de `modules/registro.py` salió con dieciocho entradas.
+
+Queda anotado en lugar de corregirse en silencio: la tabla de módulos es la interfaz de
+esta arquitectura, y un recuento que no cuadra con ella es exactamente el tipo de
+inconsistencia que hace dudar del resto.
+
 ## Consecuencias
 
 - La arquitectura declarada vuelve a coincidir con la real. `k8s/` deja de mentir.
 - Desaparecen las llamadas HTTP a puertos vacíos, y con ellas la clase entera de bugs de
   puerto descrita arriba: un import mal resuelto falla al arrancar, no en producción.
 - El aislamiento por expediente se prueba **una vez, en la capa de acceso a datos**, en
-  lugar de en dieciséis fronteras HTTP.
+  lugar de en dieciocho fronteras HTTP.
 - **Perdemos** aislamiento de fallo: un módulo que agote memoria tumba `lab-core`
   entero. Se mitiga sacando el trabajo pesado a workers ARQ
   ([ADR 0007](0007-arq-redis.md)) y con límites de recursos por pod.
