@@ -3,27 +3,28 @@ Scraper principal para datos.gov.co
 Usa Selenium + API Socrata para extraer licitaciones, procesos y datasets completos
 """
 
+import hashlib
+import json
+import logging
 import os
 import time
-import json
-import hashlib
-import logging
-import requests
-from datetime import datetime, timezone
+from collections.abc import Generator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional, Generator
+
+import requests
 
 from ..red import crear_sesion
 
 try:
     from selenium import webdriver
+    from selenium.common.exceptions import NoSuchElementException, TimeoutException
     from selenium.webdriver.chrome.options import Options
     from selenium.webdriver.chrome.service import Service
     from selenium.webdriver.common.by import By
     from selenium.webdriver.common.keys import Keys
-    from selenium.webdriver.support.ui import WebDriverWait
     from selenium.webdriver.support import expected_conditions as EC
-    from selenium.common.exceptions import TimeoutException, NoSuchElementException
+    from selenium.webdriver.support.ui import WebDriverWait
     SELENIUM_OK = True
 except ImportError:
     SELENIUM_OK = False
@@ -117,7 +118,7 @@ class DatosGovScraper:
     def __init__(self, db_manager, headless: bool = True):
         self.db = db_manager
         self.headless = headless
-        self.driver: Optional[webdriver.Chrome] = None
+        self.driver: webdriver.Chrome | None = None
         self.session = crear_sesion("datos_gov")
         self.session.headers.update({
             "User-Agent": "Mozilla/5.0 (compatible; ExtraccionLab/1.0; +forensic-research)",
@@ -299,7 +300,7 @@ class DatosGovScraper:
         """
         keywords = keywords or TERMINOS_BUSQUEDA
         stats = {
-            "inicio": datetime.now(timezone.utc).isoformat(),
+            "inicio": datetime.now(UTC).isoformat(),
             "terminos_procesados": 0,
             "datasets_encontrados": 0,
             "registros_nuevos": 0,
@@ -332,7 +333,7 @@ class DatosGovScraper:
                         "url_dataset": f"{BASE_URL}/d/{resource.get('id')}",
                         "vistas_total": resource.get("page_views", {}).get("page_views_total", 0),
                         "hash_registro": _record_hash(resource),
-                        "fecha_extraccion": datetime.now(timezone.utc).isoformat(),
+                        "fecha_extraccion": datetime.now(UTC).isoformat(),
                     }
 
                     if self.db.registro_existe(record["hash_registro"]):
@@ -370,7 +371,7 @@ class DatosGovScraper:
                 logger.error(f"Error extracción profunda {nombre}: {e}")
                 stats["errores"] += 1
 
-        stats["fin"] = datetime.now(timezone.utc).isoformat()
+        stats["fin"] = datetime.now(UTC).isoformat()
         self.db.guardar_log_extraccion(stats)
         logger.info(f"Extracción completa: {stats}")
         self._cerrar_driver()

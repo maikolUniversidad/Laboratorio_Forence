@@ -153,7 +153,7 @@ class RepositorioEvidencia:
         `$set` sobre `expediente_id` se rechaza: mover un documento de expediente por
         una actualización rompería la custodia sin dejar rastro.
         """
-        for operador, valores in cambios.items():
+        for valores in cambios.values():
             if isinstance(valores, dict) and CAMPO_EXPEDIENTE in valores:
                 raise FiltroInvalido(
                     f"No se puede modificar '{CAMPO_EXPEDIENTE}' en una actualizacion: "

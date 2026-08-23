@@ -1,7 +1,8 @@
 """
 Enriquecimiento — modulo `enrichment-service`.
 
-Extrae entidades (personas, empresas, NIT, cuentas, lugares), resuelve alias y marca el lexico colombiano.
+Extrae entidades (personas, empresas, NIT, cuentas, lugares), resuelve alias y marca el lexico
+colombiano.
 
 Estado: **sin implementar (era un servicio fantasma)**.
 
@@ -16,7 +17,10 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "enrichment-service"
-    proposito = "extrae entidades (personas, empresas, NIT, cuentas, lugares), resuelve alias y marca el lexico colombiano"
+    proposito = (
+        "extrae entidades (personas, empresas, NIT, cuentas, lugares), resuelve alias y marca el "
+        "lexico colombiano"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

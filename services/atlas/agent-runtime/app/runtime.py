@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import UTC
 
 import httpx
 
@@ -21,7 +22,6 @@ from app.schemas import (
     BroadcastReply,
 )
 from app.store import RuntimeStore
-
 from shared.tls import verificacion_tls
 
 AUDIT_SERVICE_URL = os.getenv("AUDIT_SERVICE_URL", "http://audit-service:9004")
@@ -97,9 +97,9 @@ class AgentRuntime:
             run.degraded = result.degraded
             run.degraded_reason = result.degraded_reason
 
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        run.finished_at = datetime.now(timezone.utc).isoformat()
+        run.finished_at = datetime.now(UTC).isoformat()
         self.store.insert_run(run)
         await self._audit(run, requires_validation=bool(result and result.requires_human_validation))
         return run

@@ -4,9 +4,8 @@ Basado en la tesis de anomalías SECOP. Principio Perseo: hipótesis, no veredic
 """
 from __future__ import annotations
 
-import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from pydantic import BaseModel
@@ -122,7 +121,7 @@ async def analyze_secop(request: SECOPAnalysisRequest) -> SECOPAnalysisResult:
         findings=findings,
         total_amount_at_risk_cop=total_at_risk,
         model_version="secop-analyzer-v1.0",
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=datetime.now(UTC).isoformat(),
     )
 
 

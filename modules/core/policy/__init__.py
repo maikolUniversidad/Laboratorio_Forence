@@ -16,7 +16,10 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "policy"
-    proposito = "decide si un actor puede hacer una operacion sobre un expediente, segun rol y dispositivo"
+    proposito = (
+        "decide si un actor puede hacer una operacion sobre un expediente, segun rol y "
+        "dispositivo"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

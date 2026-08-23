@@ -14,7 +14,10 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "normalization-service"
-    proposito = "convierte UFDR, Excel, correo y PDF a un modelo comun y hashea cada registro, sin interpretar"
+    proposito = (
+        "convierte UFDR, Excel, correo y PDF a un modelo comun y hashea cada registro, sin "
+        "interpretar"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

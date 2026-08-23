@@ -13,19 +13,18 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Annotated
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from typing import Annotated
 
 from shared.tls import verificacion_tls
 
 from .schemas import (
-    AlertDecision,
     AlertValidation,
     CaseAlertsResponse,
     CaseGraphResponse,
@@ -282,7 +281,7 @@ async def validate_alert(
         case_id=case_id,
         decision=validation.decision,
         validated_by=actor["sub"],
-        validated_at=datetime.now(timezone.utc).isoformat(),
+        validated_at=datetime.now(UTC).isoformat(),
     )
 
 

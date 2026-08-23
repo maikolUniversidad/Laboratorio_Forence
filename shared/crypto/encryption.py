@@ -17,14 +17,10 @@ Bloque 4 **existe precisamente por esto**.
 Se anotó al escribir las pruebas de custodia del Bloque 8, que fue la primera vez que
 algo intentó importarlo.
 """
-import os
 import hashlib
 import secrets
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.backends import default_backend
-
 
 NONCE_SIZE = 12     # 96 bits — estándar GCM
 TAG_SIZE = 16       # 128 bits
@@ -44,7 +40,9 @@ def encrypt(plaintext: bytes, key: bytes, associated_data: bytes | None = None) 
     return nonce + ciphertext
 
 
-def decrypt(ciphertext_with_nonce: bytes, key: bytes, associated_data: bytes | None = None) -> bytes:
+def decrypt(
+    ciphertext_with_nonce: bytes, key: bytes, associated_data: bytes | None = None
+) -> bytes:
     """Descifra AES-256-GCM. El nonce va prepended al ciphertext."""
     if len(key) != 32:
         raise ValueError("La clave debe ser de 32 bytes (AES-256)")

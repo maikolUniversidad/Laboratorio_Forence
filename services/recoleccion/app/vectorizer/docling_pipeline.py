@@ -17,9 +17,8 @@ import json
 import logging
 import os
 import struct
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +49,8 @@ if _ca_extra:
 
 # ─── Dependencias opcionales (no disponibles en Docker) ───────────────────────
 try:
-    from docling.document_converter import DocumentConverter, PdfFormatOption
     from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.document_converter import DocumentConverter, PdfFormatOption
     from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
     from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
     from docling_core.types import DoclingDocument
@@ -158,7 +157,7 @@ def _desempacar_vector(data: bytes) -> list:
 
 
 def _similitud_coseno(a: list, b: list) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
     mag_a = sum(x * x for x in a) ** 0.5
     mag_b = sum(x * x for x in b) ** 0.5
     if mag_a == 0 or mag_b == 0:
@@ -202,7 +201,7 @@ class DoclingVectorizador:
 
     # ─── Conversión de archivos ────────────────────────────────────────────────
 
-    def convertir_archivo(self, ruta: Path) -> Optional[object]:
+    def convertir_archivo(self, ruta: Path) -> object | None:
         """Convierte un archivo (PDF/DOCX/HTML/etc.) a DoclingDocument."""
         try:
             result = self.converter.convert(str(ruta))
@@ -211,7 +210,7 @@ class DoclingVectorizador:
             logger.error(f"Error convirtiendo {ruta}: {e}")
             return None
 
-    def convertir_url(self, url: str) -> Optional[object]:
+    def convertir_url(self, url: str) -> object | None:
         """Convierte una URL remota a DoclingDocument."""
         try:
             result = self.converter.convert(url)
@@ -227,11 +226,10 @@ class DoclingVectorizador:
         Construye un DoclingDocument a partir de un registro JSON del scraper.
         Usa los campos de texto relevantes para la fuente, concatenados.
         """
-        from docling_core.types.doc import DoclingDocument as DD
         from docling_core.types.doc import (
-            TextItem, SectionHeaderItem, DocItemLabel, GroupLabel,
-            GroupItem, NodeItem, ProvenanceItem, Size, BoundingBox, CoordOrigin
+            DocItemLabel,
         )
+        from docling_core.types.doc import DoclingDocument as DD
 
         campos = CAMPOS_TEXTO.get(fuente_clave, CAMPOS_TEXTO["default"])
         partes = []
@@ -279,7 +277,7 @@ class DoclingVectorizador:
             logger.error(f"Error generando embeddings: {e}")
             return []
 
-        for i, (chunk, texto, vector) in enumerate(zip(chunk_objs, textos, vectores)):
+        for i, (chunk, texto, vector) in enumerate(zip(chunk_objs, textos, vectores, strict=False)):
             meta = {}
             if hasattr(chunk, "meta") and chunk.meta:
                 try:
@@ -472,7 +470,8 @@ class DoclingVectorizador:
                 if not partes:
                     continue
 
-                from docling_core.types.doc import DoclingDocument as DD, DocItemLabel
+                from docling_core.types.doc import DocItemLabel
+                from docling_core.types.doc import DoclingDocument as DD
                 doc = DD(name=str(row["id"]))
                 doc.add_text(label=DocItemLabel.PARAGRAPH, text="\n".join(partes))
 
@@ -512,7 +511,7 @@ class DoclingVectorizador:
             "registros_procesados": r2["procesados"],
             "chunks_generados": r0["chunks_generados"] + r1["chunks_generados"] + r2["chunks_generados"],
             "errores": r0["errores"] + r1["errores"] + r2["errores"],
-            "fin": datetime.now(timezone.utc).isoformat(),
+            "fin": datetime.now(UTC).isoformat(),
         }
         logger.info(f"Vectorización completa: {totales}")
         return totales

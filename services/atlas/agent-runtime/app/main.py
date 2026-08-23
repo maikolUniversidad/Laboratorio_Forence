@@ -32,7 +32,6 @@ from app.schemas import (
     ConductorResponse,
 )
 from app.store import RuntimeStore
-
 from shared.tls import verificacion_tls
 
 REQUIRE_AUTH = os.getenv("REQUIRE_AUTH", "true").lower() == "true"

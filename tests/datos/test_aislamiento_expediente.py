@@ -21,7 +21,6 @@ import pytest
 from shared.datos import ExpedienteId, FiltroInvalido, RepositorioEvidencia
 from shared.datos.repositorio import RepositorioCorpus
 
-
 # ── Doble de prueba: apunta los filtros que recibiría Mongo ──────────────────
 
 class _Cursor:

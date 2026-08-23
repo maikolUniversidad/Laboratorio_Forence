@@ -34,6 +34,17 @@ SOLAPE_VENTANA = 64
 _ESPACIOS = re.compile(r"\s+")
 
 
+def _exigir_solape_valido(tamano: int, solape: int) -> None:
+    """
+    El avance debe ser positivo o el bucle no termina.
+
+    Un solape mayor o igual que la ventana no es un caso a tolerar: sobre un corpus de
+    millones de registros produce un cuelgue silencioso que nadie diagnostica.
+    """
+    if tamano - solape <= 0:
+        raise ValueError(f"solape ({solape}) debe ser menor que tamano ({tamano})")
+
+
 def sha256_texto(texto: str) -> str:
     """SHA-256 del texto en UTF-8. Toda cita de un chunk se ancla en este valor."""
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
@@ -80,8 +91,15 @@ def partir_por_parrafos(
     Para texto con estructura: doctrina, informes, cualquier cosa donde partir a
     mitad de una idea rompe la cita.
     """
+    _exigir_solape_valido(max_chars, solape)
+
     if len(texto) <= max_chars:
-        return [texto] if texto.strip() else []
+        # `.strip()` también en el camino corto. Sin él, un texto que cabe entero
+        # se devolvía tal cual mientras el camino largo sí recortaba, así que el
+        # mismo troceador producía trozos con y sin espacios al borde según el
+        # tamaño de la entrada. Lo detectó una prueba de propiedades con un
+        # espacio duro (U+00A0) al final; en una cita pericial ese espacio se ve.
+        return [texto.strip()] if texto.strip() else []
     partes: list[str] = []
     buffer = ""
     for parrafo in texto.split("\n\n"):
@@ -107,19 +125,21 @@ def partir_por_ventana(
     Normaliza espacios primero porque el raspado deja saltos y tabulaciones que
     solo gastan presupuesto de ventana.
     """
+    # La validación va ANTES de mirar el texto, y esa posición es la corrección.
+    # Estaba después del retorno rápido, así que un solape mal configurado no
+    # daba error mientras los registros vinieran vacíos o cortos: el fallo
+    # aparecía en el primer registro largo, a mitad de un lote de 14M. Es la
+    # misma regla que ya rige en TLS y en las claves — configuración inválida
+    # falla siempre, no según los datos que le toquen.
+    _exigir_solape_valido(tamano, solape)
+
     texto = normalizar_espacios(texto)
     if not texto:
         return []
     if len(texto) <= tamano:
         return [texto]
 
-    # El avance debe ser positivo o el bucle no termina. Un solape mayor o igual
-    # que la ventana es un error de configuración, no algo que tolerar en
-    # silencio: produciría chunks infinitos sobre un corpus de millones de
-    # registros.
     avance = tamano - solape
-    if avance <= 0:
-        raise ValueError(f"solape ({solape}) debe ser menor que tamano ({tamano})")
 
     partes: list[str] = []
     inicio = 0

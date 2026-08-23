@@ -52,11 +52,25 @@ RESPUESTAS_AUTOMATICAS = {"422"}
 
 
 def cargar_app(nombre: str):
-    """Importa la aplicación FastAPI del servicio."""
+    """
+    Importa la aplicación FastAPI del servicio.
+
+    Hacen falta DOS rutas en `sys.path`, y olvidar la segunda rompió esta puerta:
+
+    - la del servicio, para que resuelva su paquete `app`;
+    - la raíz del repositorio, para que resuelva `shared`, que es lo que el
+      contenedor da gratis porque `shared/Dockerfile.python` copia `shared/` a
+      `/app/shared/` con el WORKDIR en `/app`.
+
+    Sin la segunda, el script funcionaba hasta que `case-portal` empezó a importar
+    `shared.tls` en el Bloque 6 — y a partir de ahí el contrato no se podía
+    generar. Es la misma clase de fallo que el resto de la migración: algo que
+    solo se rompe cuando se cruza una frontera nueva.
+    """
     cfg = SERVICIOS[nombre]
-    ruta = str(cfg["ruta"])
-    if ruta not in sys.path:
-        sys.path.insert(0, ruta)
+    for ruta in (str(RAIZ), str(cfg["ruta"])):
+        if ruta not in sys.path:
+            sys.path.insert(0, ruta)
     modulo = importlib.import_module(cfg["modulo"])
     return modulo.app
 

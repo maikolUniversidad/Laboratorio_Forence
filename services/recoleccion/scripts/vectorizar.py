@@ -16,7 +16,6 @@ Ejecutar desde la raiz del proyecto con el venv activo:
 # cualquier otro import, de modo que todo lo cargado despues heredaba conexiones
 # sin verificar. Si un portal tiene la cadena rota, se amplia el almacen de
 # confianza con RECOLECCION_CA_EXTRA (ver app/red.py); no se desactiva.
-import os
 
 import argparse
 import logging

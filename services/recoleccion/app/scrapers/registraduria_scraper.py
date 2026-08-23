@@ -11,9 +11,8 @@ import hashlib
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 import requests
 
@@ -164,7 +163,7 @@ class RegistraduriaScraper:
 
     # ─── Descarga de archivos Excel ───────────────────────────────────────────
 
-    def descargar_excel(self, url: str, nombre_archivo: str) -> Optional[Path]:
+    def descargar_excel(self, url: str, nombre_archivo: str) -> Path | None:
         """Descarga un archivo Excel del portal RNEC o datos.gov.co."""
         try:
             resp = self.session.get(url, timeout=120, stream=True)
@@ -215,7 +214,7 @@ class RegistraduriaScraper:
 
     # ─── Exportación CSV desde API Socrata ────────────────────────────────────
 
-    def exportar_csv_socrata(self, dataset_id: str) -> Optional[Path]:
+    def exportar_csv_socrata(self, dataset_id: str) -> Path | None:
         """Descarga la exportación CSV completa de un dataset Socrata."""
         url = f"{self.socrata_base}/{dataset_id}.csv"
         dest = self.datos_dir / f"{dataset_id}_export.csv"
@@ -268,8 +267,8 @@ class RegistraduriaScraper:
                 totales["errores"] += 1
 
         self.db.guardar_log_extraccion({
-            "inicio": datetime.now(timezone.utc).isoformat(),
-            "fin": datetime.now(timezone.utc).isoformat(),
+            "inicio": datetime.now(UTC).isoformat(),
+            "fin": datetime.now(UTC).isoformat(),
             "terminos_procesados": len(TERMINOS_RNEC),
             "datasets_encontrados": totales["datasets"],
             "registros_nuevos": totales["nuevos"],

@@ -5,10 +5,8 @@ Retorna estado en tiempo real desde la BD + totales conocidos de APIs.
 
 import json
 import logging
-import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +57,7 @@ TOTALES_FUENTE = {
 
 def _get_connection():
     import sqlite3
+
     from .database import DB_PATH
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
     conn.row_factory = sqlite3.Row
@@ -70,7 +69,7 @@ def obtener_estado_completo() -> dict:
     try:
         conn = _get_connection()
     except Exception as e:
-        return {"error": str(e), "timestamp": datetime.now(timezone.utc).isoformat()}
+        return {"error": str(e), "timestamp": datetime.now(UTC).isoformat()}
 
     try:
         # ── Totales globales ────────────────────────────────────────────────────
@@ -195,7 +194,7 @@ def obtener_estado_completo() -> dict:
 
         conn.close()
         return {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "globales": {
                 "total_registros": total_registros,
                 "total_datasets_catalogo": total_datasets,
@@ -213,7 +212,7 @@ def obtener_estado_completo() -> dict:
         logger.error(f"Error en monitor: {e}")
         try: conn.close()
         except: pass
-        return {"error": str(e), "timestamp": datetime.now(timezone.utc).isoformat()}
+        return {"error": str(e), "timestamp": datetime.now(UTC).isoformat()}
 
 
 def _estado_fuente(pct: float) -> str:

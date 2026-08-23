@@ -5,8 +5,6 @@ Soporta cron expressions completas y registro en base de datos.
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -96,7 +94,7 @@ class JobRunner:
             except Exception as e:
                 logger.warning(f"No se pudo cargar programación {prog['nombre']}: {e}")
 
-    def _ejecutar_extraccion(self, fuente: str, keywords: Optional[list]):
+    def _ejecutar_extraccion(self, fuente: str, keywords: list | None):
         logger.info(f"[Scheduler] Iniciando extracción: {fuente}")
         try:
             if fuente == "colombiacompra.gov.co":
@@ -136,7 +134,7 @@ class JobRunner:
         nombre: str,
         cron_expresion: str,
         fuente: str = "datos.gov.co",
-        keywords: Optional[list] = None,
+        keywords: list | None = None,
     ):
         partes = cron_expresion.strip().split()
         if len(partes) != 5:

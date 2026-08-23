@@ -4,14 +4,13 @@ Atlas dirige, no analiza. Planifica, asigna, integra, controla y escala al human
 """
 from __future__ import annotations
 
-import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import FastAPI, HTTPException
+from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="ATLAS Orchestrator", docs_url=None, redoc_url=None)
@@ -38,7 +37,7 @@ class Task(BaseModel):
     status: TaskStatus = TaskStatus.PENDING
     result: dict | None = None
     trace: list[str] = Field(default_factory=list)
-    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class CasePlan(BaseModel):
@@ -48,7 +47,7 @@ class CasePlan(BaseModel):
     questions: list[str]
     tasks: list[Task] = Field(default_factory=list)
     status: str = "PLANNING"
-    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class AnalysisRequest(BaseModel):

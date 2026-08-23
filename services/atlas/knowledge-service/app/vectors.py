@@ -12,7 +12,6 @@ import os
 import httpx
 
 from app.schemas import BackendStatus, KbChunk
-
 from shared.tls import verificacion_tls
 
 QDRANT_URL = os.getenv("QDRANT_URL", "")
@@ -119,7 +118,7 @@ class VectorBackend:
                     "kb_version": chunk.kb_version,
                 },
             }
-            for chunk, vector in zip(chunks, vectors)
+            for chunk, vector in zip(chunks, vectors, strict=False)
         ]
         try:
             async with httpx.AsyncClient(timeout=TIMEOUT * 3, verify=verificacion_tls(QDRANT_URL)) as client:

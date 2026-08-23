@@ -15,12 +15,8 @@ import hashlib
 import json
 import logging
 import time
-from datetime import datetime, timezone
-from io import BytesIO
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
-
-import requests
 
 from ..red import crear_sesion
 
@@ -161,7 +157,7 @@ class ContraloriaScraper:
 
     # ─── Descarga directa de reportes CSV/XLSX ────────────────────────────────
 
-    def descargar_reporte_csv(self, url: str, nombre_archivo: str) -> Optional[Path]:
+    def descargar_reporte_csv(self, url: str, nombre_archivo: str) -> Path | None:
         """
         Intenta descargar un reporte CSV/XLSX del portal CGR.
         Retorna el path al archivo guardado, o None si falla.
@@ -247,8 +243,8 @@ class ContraloriaScraper:
                 totales["errores"] += 1
 
         self.db.guardar_log_extraccion({
-            "inicio": datetime.now(timezone.utc).isoformat(),
-            "fin": datetime.now(timezone.utc).isoformat(),
+            "inicio": datetime.now(UTC).isoformat(),
+            "fin": datetime.now(UTC).isoformat(),
             "terminos_procesados": len(TERMINOS_CGR),
             "datasets_encontrados": totales["datasets"],
             "registros_nuevos": totales["nuevos"],

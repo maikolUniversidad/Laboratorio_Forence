@@ -15,7 +15,9 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "audit"
-    proposito = "registra append-only quien toco que, cuando y desde que dispositivo, encadenado por hash"
+    proposito = (
+        "registra append-only quien toco que, cuando y desde que dispositivo, encadenado por hash"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

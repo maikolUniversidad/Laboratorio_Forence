@@ -12,19 +12,19 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import time
 import secrets
+import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-import pyotp
 import jwt
-from fastapi import FastAPI, Depends, HTTPException, Request, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import pyotp
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel
-from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
 from starlette.responses import Response
 
 logger = logging.getLogger("auth-service")
@@ -174,7 +174,7 @@ async def health():
         "status": "ok",
         "zone": ZONE,
         "key_source": _key_source,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
     }
 
 
@@ -277,7 +277,7 @@ def _create_token(user: dict, zone: str) -> str:
     podía acuñar tokens válidos. Se elimina: sin clave no hay emisión, porque
     sin clave el servicio no arranca.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": user["id"],
         "username": user["username"],

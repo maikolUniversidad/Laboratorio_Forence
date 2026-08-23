@@ -18,9 +18,6 @@ falla al arrancar**.
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization

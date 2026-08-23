@@ -15,10 +15,8 @@ import hashlib
 import json
 import logging
 import time
-from datetime import datetime, timezone, timedelta
-from typing import Optional, Generator
-
-import requests
+from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 
 from ..red import crear_sesion
 
@@ -98,7 +96,7 @@ class SecopScraper:
     Soporta extracción completa e incremental (solo registros nuevos desde fecha).
     """
 
-    def __init__(self, db_manager, app_token: Optional[str] = None):
+    def __init__(self, db_manager, app_token: str | None = None):
         self.db = db_manager
         self.session = crear_sesion("secop")
         headers = {"Accept": "application/json"}
@@ -158,7 +156,7 @@ class SecopScraper:
     def extraer_dataset(
         self,
         clave: str,
-        solo_desde: Optional[datetime] = None,
+        solo_desde: datetime | None = None,
         solo_forense: bool = False,
         limite_registros: int = 0,
     ) -> dict:
@@ -193,7 +191,7 @@ class SecopScraper:
             "nuevos": 0,
             "duplicados": 0,
             "errores": 0,
-            "inicio": datetime.now(timezone.utc).isoformat(),
+            "inicio": datetime.now(UTC).isoformat(),
         }
 
         logger.info(f"SECOP extracción: {cfg['nombre']} — filtro: {where or 'ninguno'}")
@@ -219,7 +217,7 @@ class SecopScraper:
             if limite_registros and total_procesados >= limite_registros:
                 break
 
-        stats["fin"] = datetime.now(timezone.utc).isoformat()
+        stats["fin"] = datetime.now(UTC).isoformat()
         stats["total_procesados"] = total_procesados
         logger.info(f"SECOP completado: {stats}")
         return stats
@@ -239,7 +237,7 @@ class SecopScraper:
 
     def buscar_forense_reciente(self, dias: int = 90) -> list:
         """Retorna licitaciones forenses de los últimos N días en SECOP II."""
-        desde = datetime.now(timezone.utc) - timedelta(days=dias)
+        desde = datetime.now(UTC) - timedelta(days=dias)
         resultados = []
         for clave in ["secop2_procesos", "secop2_contratos"]:
             cfg = DATASETS_SECOP[clave]
@@ -309,8 +307,8 @@ class SecopScraper:
                 totales["errores"] += 1
 
         self.db.guardar_log_extraccion({
-            "inicio": datetime.now(timezone.utc).isoformat(),
-            "fin": datetime.now(timezone.utc).isoformat(),
+            "inicio": datetime.now(UTC).isoformat(),
+            "fin": datetime.now(UTC).isoformat(),
             "terminos_procesados": len(DATASETS_SECOP),
             "datasets_encontrados": totales["datasets_procesados"],
             "registros_nuevos": totales["nuevos"],

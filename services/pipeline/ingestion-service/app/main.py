@@ -8,17 +8,15 @@ from __future__ import annotations
 import hashlib
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
+from typing import Annotated
 
 import httpx
-from fastapi import FastAPI, File, Form, UploadFile, HTTPException, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from minio import Minio
-from minio.commonconfig import ENABLED
-from minio.sseconfig import SseCustomerKey
 from pydantic import BaseModel
-from typing import Annotated
 
 from shared.tls import verificacion_tls
 
@@ -117,7 +115,7 @@ async def ingest_evidence(
         },
     )
 
-    ingested_at = datetime.now(timezone.utc).isoformat()
+    ingested_at = datetime.now(UTC).isoformat()
 
     # Auditoría — evento inmutable
     await _log_audit(

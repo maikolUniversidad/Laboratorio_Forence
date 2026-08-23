@@ -4,13 +4,12 @@ Sin duplicados por hash SHA-256. Registro completo de logs de extracción.
 """
 
 import json
-import sqlite3
 import logging
 import os
-from datetime import datetime, timezone
+import sqlite3
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +202,7 @@ class DatabaseManager:
                    (dataset_id, fuente, datos, hash_registro, fecha_extraccion)
                    VALUES (?, ?, ?, ?, ?)""",
                 (dataset_id, fuente, json.dumps(datos, ensure_ascii=False),
-                 hash_registro, datetime.now(timezone.utc).isoformat())
+                 hash_registro, datetime.now(UTC).isoformat())
             )
             return cur.lastrowid
 
@@ -215,7 +214,7 @@ class DatabaseManager:
         Retorna (nuevos, duplicados).
         Más eficiente que guardar_registro_detalle() registro a registro.
         """
-        ahora = datetime.now(timezone.utc).isoformat()
+        ahora = datetime.now(UTC).isoformat()
         rows = [
             (
                 r["_dataset_id"],
@@ -266,7 +265,7 @@ class DatabaseManager:
                  data["nombre_archivo"], data.get("ruta_local"),
                  data.get("url_origen"), data.get("tipo_mime"),
                  data.get("tamano_bytes"), data.get("hash_contenido"),
-                 datetime.now(timezone.utc).isoformat())
+                 datetime.now(UTC).isoformat())
             )
             return cur.lastrowid
 

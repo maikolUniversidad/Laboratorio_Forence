@@ -17,7 +17,9 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "multi-case"
-    proposito = "busca coincidencias de entidad entre expedientes, devolviendo punteros y nunca contenido"
+    proposito = (
+        "busca coincidencias de entidad entre expedientes, devolviendo punteros y nunca contenido"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

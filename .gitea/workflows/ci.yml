@@ -75,6 +75,9 @@ jobs:
       - name: Integridad de frontera 0-2 (BLOQUEANTE)
         run: uv run --group dev python -m pytest tests/recoleccion -q
 
+      - name: Contrato y propiedades (Schemathesis + Hypothesis)
+        run: uv run --group dev python -m pytest tests/contrato tests/shared -q
+
       - name: Resto de la suite
         run: uv run --group dev python -m pytest tests -q -m "not integracion"
 

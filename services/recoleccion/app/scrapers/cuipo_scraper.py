@@ -19,10 +19,8 @@ import hashlib
 import json
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Generator, Optional
-
-import requests
+from collections.abc import Generator
+from datetime import UTC, datetime
 
 from ..red import crear_sesion
 
@@ -113,7 +111,7 @@ class CuipoScraper:
     vía API Socrata de datos.gov.co. Fuente: MinHacienda + Contraloría.
     """
 
-    def __init__(self, db_manager, app_token: Optional[str] = None):
+    def __init__(self, db_manager, app_token: str | None = None):
         self.db = db_manager
         self.session = crear_sesion("cuipo")
         headers = {"Accept": "application/json"}
@@ -126,8 +124,8 @@ class CuipoScraper:
     def _paginar(
         self,
         dataset_id: str,
-        where: Optional[str] = None,
-        select: Optional[list] = None,
+        where: str | None = None,
+        select: list | None = None,
         page_size: int = 10000,
         limite: int = 0,
     ) -> Generator[list, None, None]:
@@ -168,7 +166,7 @@ class CuipoScraper:
         self,
         clave: str,
         limite_registros: int = 0,
-        solo_periodo: Optional[str] = None,
+        solo_periodo: str | None = None,
     ) -> dict:
         """
         Extrae un dataset CUIPO/PGN con deduplicación por hash.
@@ -180,7 +178,7 @@ class CuipoScraper:
         """
         cfg = DATASETS_CUIPO[clave]
         ds_id = cfg["id"]
-        inicio = datetime.now(timezone.utc).isoformat()
+        inicio = datetime.now(UTC).isoformat()
         stats = {
             "dataset": clave,
             "fuente": FUENTE,
@@ -219,7 +217,7 @@ class CuipoScraper:
                     f"({stats['nuevos']:,} nuevos, {stats['duplicados']:,} dups)"
                 )
 
-        stats["fin"] = datetime.now(timezone.utc).isoformat()
+        stats["fin"] = datetime.now(UTC).isoformat()
         logger.info(
             f"CUIPO [{clave}]: {stats['nuevos']} nuevos, "
             f"{stats['duplicados']} duplicados, {stats['errores']} errores"

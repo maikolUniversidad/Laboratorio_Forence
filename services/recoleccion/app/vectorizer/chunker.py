@@ -7,7 +7,7 @@ import json
 import logging
 import struct
 from pathlib import Path
-from typing import Optional
+
 import numpy as np
 
 from shared.chunking import partir_por_ventana
@@ -81,7 +81,7 @@ class VectorizadorDocumentos:
             self._model = _cargar_modelo()
         return self._model
 
-    def _vectorizar_chunk(self, texto: str) -> Optional[bytes]:
+    def _vectorizar_chunk(self, texto: str) -> bytes | None:
         if not self.model:
             return None
         try:

@@ -14,7 +14,9 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "secop-analysis"
-    proposito = "analiza contratacion estatal: oferente unico, pliegos gemelos, redes de contratistas"
+    proposito = (
+        "analiza contratacion estatal: oferente unico, pliegos gemelos, redes de contratistas"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

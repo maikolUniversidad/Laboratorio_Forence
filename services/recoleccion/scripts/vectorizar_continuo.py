@@ -13,13 +13,12 @@ Uso:
 # cualquier otro import, de modo que todo lo cargado despues heredaba conexiones
 # sin verificar. Si un portal tiene la cadena rota, se amplia el almacen de
 # confianza con RECOLECCION_CA_EXTRA (ver app/red.py); no se desactiva.
-import os
-
 import argparse
 import logging
+import os
+import sqlite3
 import sys
 import time
-import sqlite3
 
 logging.basicConfig(
     level=logging.INFO,

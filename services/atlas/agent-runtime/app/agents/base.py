@@ -14,7 +14,6 @@ Reglas que ningún agente puede romper:
 """
 from __future__ import annotations
 
-import os
 import time
 from abc import ABC, abstractmethod
 

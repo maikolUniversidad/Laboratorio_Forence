@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from app.api.database import DatabaseManager
-from app.scrapers.datos_gov_scraper import DatosGovScraper, TERMINOS_BUSQUEDA
+from app.scrapers.datos_gov_scraper import TERMINOS_BUSQUEDA, DatosGovScraper
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,7 +42,7 @@ def main():
     headless = not args.no_headless
 
     print(f"\n{'='*60}")
-    print(f"  ExtraccionLab — datos.gov.co")
+    print("  ExtraccionLab — datos.gov.co")
     print(f"  Términos: {', '.join(keywords[:4])}{'...' if len(keywords) > 4 else ''}")
     print(f"  Modo: {'Headless' if headless else 'Visible'}")
     print(f"{'='*60}\n")
@@ -53,7 +53,7 @@ def main():
     stats = scraper.ejecutar_extraccion_completa(keywords)
 
     print(f"\n{'='*60}")
-    print(f"  Extracción completada")
+    print("  Extracción completada")
     print(f"  Datasets encontrados:   {stats['datasets_encontrados']}")
     print(f"  Registros nuevos:       {stats['registros_nuevos']}")
     print(f"  Registros duplicados:   {stats['registros_duplicados']}")

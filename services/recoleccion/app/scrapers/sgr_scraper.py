@@ -28,10 +28,8 @@ import hashlib
 import json
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Generator, Optional
-
-import requests
+from collections.abc import Generator
+from datetime import UTC, datetime
 
 from ..red import crear_sesion
 
@@ -207,7 +205,7 @@ class SgrScraper:
     Cubre desde proyectos DNP hasta ejecución presupuestal Contraloría OVCF.
     """
 
-    def __init__(self, db_manager, app_token: Optional[str] = None):
+    def __init__(self, db_manager, app_token: str | None = None):
         self.db = db_manager
         self.session = crear_sesion("sgr")
         headers = {"Accept": "application/json"}
@@ -220,8 +218,8 @@ class SgrScraper:
     def _paginar(
         self,
         dataset_id: str,
-        where: Optional[str] = None,
-        select: Optional[list] = None,
+        where: str | None = None,
+        select: list | None = None,
         page_size: int = 10000,
         limite: int = 0,
     ) -> Generator[list, None, None]:
@@ -262,7 +260,7 @@ class SgrScraper:
         self,
         clave: str,
         limite_registros: int = 0,
-        solo_vigencia: Optional[str] = None,
+        solo_vigencia: str | None = None,
     ) -> dict:
         """
         Extrae un dataset SGR completo con deduplicación por hash.
@@ -274,7 +272,7 @@ class SgrScraper:
         """
         cfg = DATASETS_SGR[clave]
         ds_id = cfg["id"]
-        inicio = datetime.now(timezone.utc).isoformat()
+        inicio = datetime.now(UTC).isoformat()
         stats = {
             "dataset": clave,
             "fuente": FUENTE,
@@ -313,7 +311,7 @@ class SgrScraper:
                     f"({stats['nuevos']:,} nuevos, {stats['duplicados']:,} dups)"
                 )
 
-        stats["fin"] = datetime.now(timezone.utc).isoformat()
+        stats["fin"] = datetime.now(UTC).isoformat()
         logger.info(
             f"SGR [{clave}]: {stats['nuevos']} nuevos, "
             f"{stats['duplicados']} duplicados, {stats['errores']} errores"

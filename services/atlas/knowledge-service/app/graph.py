@@ -18,8 +18,6 @@ from collections import Counter
 
 import httpx
 
-from shared.tls import verificacion_tls
-
 from app.schemas import (
     BackendStatus,
     GraphEdge,
@@ -29,6 +27,7 @@ from app.schemas import (
     KbChunk,
     KbNamespace,
 )
+from shared.tls import verificacion_tls
 
 NEO4J_HTTP_URL = os.getenv("NEO4J_HTTP_URL", "")     # p.ej. https://neo4j:7473
 NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")

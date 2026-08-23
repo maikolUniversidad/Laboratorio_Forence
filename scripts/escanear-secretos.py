@@ -20,7 +20,6 @@ Uso:
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import math
 import re
@@ -28,19 +27,25 @@ import subprocess
 import sys
 from collections import defaultdict
 
+# Partes del patrón de asignación sospechosa, nombradas para no pasar de 100
+# columnas. Un patrón partido a ciegas se vuelve ilegible, y estos hay que poder
+# auditarlos: son la definición de qué cuenta como secreto en este repositorio.
+_CLAVES = rb"(?i)\b(?:password|passwd|secret|api[_-]?key|token|private[_-]?key)"
+_VALOR = rb"\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"
+_JWT = rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+_PRIVADA = rb"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"
+
 # (nombre, patrón, ¿es hallazgo firme o requiere revisión humana?)
 PATRONES: list[tuple[str, re.Pattern, bool]] = [
-    ("clave privada", re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"), True),
+    ("clave privada", re.compile(_PRIVADA), True),
     ("clave AWS", re.compile(rb"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), True),
     ("token GitHub", re.compile(rb"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), True),
     ("token Slack", re.compile(rb"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), True),
     ("token Vault", re.compile(rb"\b[shb]\.[A-Za-z0-9]{24,}\b"), False),
     ("contrasena en URL", re.compile(rb"[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s/@]{4,}@"), True),
     ("clave privada PKCS8 cifrada", re.compile(rb"-----BEGIN ENCRYPTED PRIVATE KEY-----"), True),
-    ("JWT firmado", re.compile(rb"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), False),
-    ("asignacion sospechosa",
-     re.compile(rb"(?i)\b(?:password|passwd|secret|api[_-]?key|token|private[_-]?key)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"),
-     False),
+    ("JWT firmado", re.compile(_JWT), False),
+    ("asignacion sospechosa", re.compile(_CLAVES + _VALOR), False),
 ]
 
 # Valores que aparecen a propósito y no son secretos: placeholders, ejemplos y el

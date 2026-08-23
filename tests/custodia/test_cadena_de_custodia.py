@@ -225,3 +225,77 @@ def test_el_cifrado_rechaza_clave_de_tamano_incorrecto():
 
     with pytest.raises(ValueError, match="32 bytes"):
         encrypt(b"x", b"clave corta")
+
+
+# ── Hashing de ficheros y comparación en tiempo constante ────────────────────
+
+def test_hash_file_coincide_con_hash_bytes(tmp_path):
+    """
+    La ruta que usa la ingesta para un volcado de Cellebrite. Lee por bloques de 64 KB
+    porque un UFDR no cabe en memoria, y ese troceo no puede cambiar el resultado.
+    """
+    from shared.crypto.encryption import hash_bytes, hash_file
+
+    contenido = b"volcado de evidencia " * 10_000     # > 64 KB, varios bloques
+    fichero = tmp_path / "volcado.ufdr"
+    fichero.write_bytes(contenido)
+
+    assert hash_file(str(fichero)) == hash_bytes(contenido)
+
+
+def test_hash_file_de_fichero_vacio(tmp_path):
+    """Un adjunto de 0 bytes es un dato válido y tiene que poder hashearse."""
+    from shared.crypto.encryption import hash_file
+
+    vacio = tmp_path / "vacio.bin"
+    vacio.write_bytes(b"")
+    sha256, sha3 = hash_file(str(vacio))
+    assert len(sha256) == 64 and len(sha3) == 64
+
+
+def test_comparacion_en_tiempo_constante():
+    """
+    Se usa para comparar hashes y tokens. Una comparación normal sale antes en el
+    primer byte distinto, y ese tiempo filtra información sobre el valor esperado.
+    """
+    from shared.crypto.encryption import constant_time_compare
+
+    assert constant_time_compare("a" * 64, "a" * 64)
+    assert not constant_time_compare("a" * 64, "b" * 64)
+    assert not constant_time_compare("corto", "mucho mas largo")
+
+
+def test_el_descifrado_rechaza_clave_de_tamano_incorrecto():
+    from shared.crypto.encryption import decrypt
+
+    with pytest.raises(ValueError, match="32 bytes"):
+        decrypt(b"loquesea", b"clave corta")
+
+
+def test_el_descifrado_falla_si_el_cifrado_fue_alterado():
+    """
+    AES-GCM autentica además de cifrar: un byte cambiado en el criptograma se detecta,
+    no se descifra a basura. Es lo que hace que el cifrado en reposo también sea
+    integridad.
+    """
+    from cryptography.exceptions import InvalidTag
+
+    from shared.crypto.encryption import decrypt, encrypt
+
+    clave = b"0" * 32
+    cifrado = bytearray(encrypt(b"evidencia", clave))
+    cifrado[-1] ^= 0x01
+    with pytest.raises(InvalidTag):
+        decrypt(bytes(cifrado), clave)
+
+
+async def test_la_boveda_rechaza_ser_invocada_como_tarea_de_agente(boveda, expediente):
+    """
+    Cumple el contrato de módulo, pero su uso real es `depositar()`/`recuperar()` desde
+    la ingesta. Devolver `ok=False` con el motivo es más útil que no implementar el
+    método: dice cómo se usa en vez de reventar.
+    """
+    r = await boveda.ejecutar(expediente, {})
+    assert r.ok is False
+    assert r.motivo_degradacion == "uso_incorrecto"
+    assert "depositar()" in r.resumen

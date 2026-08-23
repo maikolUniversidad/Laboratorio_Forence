@@ -24,7 +24,6 @@ from shared.chunking import (
     sha256_texto,
 )
 
-
 # ── El núcleo no arrastra dependencias ───────────────────────────────────────
 
 def test_el_nucleo_importa_sin_dependencias_pesadas():
@@ -114,7 +113,7 @@ def test_parrafos_respeta_los_limites():
     La estrategia del G-Brain no parte a mitad de párrafo si puede evitarlo: un
     patrón partido produce una cita sin sentido pericial.
     """
-    parrafos = ["Parrafo numero %d con su contenido completo." % i for i in range(30)]
+    parrafos = [f"Parrafo numero {i} con su contenido completo." for i in range(30)]
     trozos = partir_por_parrafos("\n\n".join(parrafos), max_chars=300, solape=50)
     assert len(trozos) > 1
     for t in trozos:

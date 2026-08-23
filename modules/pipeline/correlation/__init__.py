@@ -14,7 +14,10 @@ from modules.contratos import ModuloNoImplementado
 
 class Modulo(ModuloNoImplementado):
     nombre = "correlation-service"
-    proposito = "cruza texto y entidades contra el acervo mediante busqueda vectorial y recorrido de grafo"
+    proposito = (
+        "cruza texto y entidades contra el acervo mediante busqueda vectorial y recorrido de "
+        "grafo"
+    )
 
 
 #: Instancia que resuelve el registro. Un objeto y no una clase: el modulo es un

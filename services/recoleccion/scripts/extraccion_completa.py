@@ -20,7 +20,7 @@ import json
 import logging
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # ─── Logging ────────────────────────────────────────────────────────────────────
@@ -66,7 +66,7 @@ def registrar_sesion(hist: dict, sesion: dict):
         t["errores"] += stats.get("errores", 0)
         t["sesiones"] += 1
         t["ultima_ejecucion"] = sesion["inicio"]
-    hist["ultima_actualizacion"] = datetime.now(timezone.utc).isoformat()
+    hist["ultima_actualizacion"] = datetime.now(UTC).isoformat()
     guardar_historico(hist)
 
 
@@ -316,7 +316,7 @@ def main():
     db = DatabaseManager()
 
     hist = cargar_historico()
-    inicio_sesion = datetime.now(timezone.utc).isoformat()
+    inicio_sesion = datetime.now(UTC).isoformat()
     snap_inicio = estado_db(db)
 
     logger.info(f"\nINICIO EXTRACCIÓN COMPLETA — {inicio_sesion}")
@@ -364,7 +364,7 @@ def main():
     # Registrar sesión en histórico
     sesion = {
         "inicio": inicio_sesion,
-        "fin": datetime.now(timezone.utc).isoformat(),
+        "fin": datetime.now(UTC).isoformat(),
         "duracion_s": round(elapsed_total),
         "fases_ejecutadas": list(fases_a_correr.keys()),
         "limite_por_dataset": args.limite,
@@ -385,13 +385,13 @@ def main():
     logger.info(f"  Nuevos esta sesión:  {sesion['total_nuevos']:,}")
     logger.info(f"  Duplicados:          {sesion['total_duplicados']:,}")
     logger.info(f"  Errores:             {sesion['total_errores']}")
-    logger.info(f"\nPOR FUENTE (esta sesión):")
+    logger.info("\nPOR FUENTE (esta sesión):")
     for fuente, s in resultados_sesion.items():
         logger.info(
             f"  {fuente:<20} +{s.get('nuevos',0):>8,} nuevos  "
             f"delta_bd=+{s.get('_delta',0):>8,}"
         )
-    logger.info(f"\nHISTÓRICO ACUMULADO:")
+    logger.info("\nHISTÓRICO ACUMULADO:")
     for fuente, t in hist["totales_acumulados"].items():
         logger.info(
             f"  {fuente:<20} {t['nuevos']:>10,} nuevos  "

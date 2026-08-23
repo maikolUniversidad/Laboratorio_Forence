@@ -61,3 +61,10 @@ env/
 # OS
 .DS_Store
 Thumbs.db
+
+# Artefactos de las herramientas de prueba
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.hypothesis/

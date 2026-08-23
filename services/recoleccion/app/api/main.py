@@ -3,20 +3,18 @@ API REST con FastAPI — panel de control y consulta del sistema de extracción.
 """
 
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
-from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query, BackgroundTasks
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from .database import DatabaseManager
-from ..scrapers.datos_gov_scraper import DatosGovScraper, TERMINOS_BUSQUEDA
 from ..scheduler.job_runner import JobRunner
+from ..scrapers.datos_gov_scraper import TERMINOS_BUSQUEDA
+from .database import DatabaseManager
 
 logging.basicConfig(
     level=logging.INFO,
@@ -112,9 +110,9 @@ class ProgramacionRequest(BaseModel):
 
 
 class BusquedaRequest(BaseModel):
-    termino: Optional[str] = None
-    entidad: Optional[str] = None
-    fuente: Optional[str] = None
+    termino: str | None = None
+    entidad: str | None = None
+    fuente: str | None = None
     limit: int = 50
     offset: int = 0
 
@@ -149,9 +147,9 @@ async def logs_extraccion(limit: int = Query(20, le=100)):
 
 @app.get("/api/datasets")
 async def listar_datasets(
-    termino: Optional[str] = None,
-    entidad: Optional[str] = None,
-    fuente: Optional[str] = None,
+    termino: str | None = None,
+    entidad: str | None = None,
+    fuente: str | None = None,
     limit: int = Query(50, le=500),
     offset: int = 0,
 ):
@@ -201,13 +199,13 @@ async def iniciar_extraccion(req: ExtraccionRequest, background_tasks: Backgroun
                 stats = scraper.ejecutar_extraccion_completa(tiers=[1, 2], periodo_actual=True)
             elif fuente == "todas":
                 stats_total = {}
-                from ..scrapers.datos_gov_scraper import DatosGovScraper
-                from ..scrapers.secop_scraper import SecopScraper
                 from ..scrapers.contraloria_scraper import ContraloriaScraper
+                from ..scrapers.cuipo_scraper import CuipoScraper
+                from ..scrapers.datos_gov_scraper import DatosGovScraper
                 from ..scrapers.registraduria_scraper import RegistraduriaScraper
+                from ..scrapers.secop_scraper import SecopScraper
                 from ..scrapers.sgr_scraper import SgrScraper
                 from ..scrapers.suifp_scraper import SuifpScraper
-                from ..scrapers.cuipo_scraper import CuipoScraper
                 for nombre_s, cls, extra in [
                     ("datos_gov", DatosGovScraper, {"headless": True}),
                     ("secop", SecopScraper, {}),
@@ -269,7 +267,7 @@ async def eliminar_programacion(nombre: str):
 class VectorizarRequest(BaseModel):
     limite_registros: int = 500
     limite_archivos: int = 50
-    fuente: Optional[str] = None
+    fuente: str | None = None
 
 
 @app.post("/api/vectorizar")
@@ -311,7 +309,7 @@ async def vectorizar_pendientes(background_tasks: BackgroundTasks, req: Vectoriz
 async def buscar_semantico(
     q: str,
     top_k: int = Query(10, le=50),
-    fuente: Optional[str] = None,
+    fuente: str | None = None,
 ):
     """Búsqueda semántica sobre chunks vectorizados con Docling."""
     if not VECTORIZER_OK:
