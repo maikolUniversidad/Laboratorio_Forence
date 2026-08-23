@@ -19,7 +19,7 @@ archivos no habría tenido sentido; portar las ideas, sí.
 | **Broadcast** — una pregunta a todo el equipo | `AgentRuntime.broadcast()` | Útil cuando el perito no sabe a quién preguntar |
 | **Estado honesto de conectores** (`connected` / `not_configured` / `error`) | `BackendStatus` en el G-Brain, `degraded` en toda respuesta | Es la misma disciplina que exige la cadena de custodia: nada se da por bueno sin verificar |
 | **Capa de repositorio** — cambiar la fuente no obliga a reescribir la app | `store.py` (SQLite → PostgreSQL) y `ServiceBackedAgent` | El runtime no reimplementa análisis; delega en su microservicio |
-| **Grafo `/brain`** con d3-force | `static/graph.html` — simulación propia, **sin dependencias** | En air-gap no hay CDN. d3 se sustituyó por ~120 líneas de Verlet amortiguado |
+| **Grafo `/brain`** con d3-force | Simulación propia, **sin dependencias**, hoy en el repositorio `lab-forense-frontend` | En air-gap no hay CDN. d3 se sustituyó por ~120 líneas de Verlet amortiguado. Vivía en `case-portal/app/static/graph.html` hasta que el Bloque 2 separó el frontend; la restricción que lo motivó sigue vigente al otro lado |
 
 ## Lo que NO se trajo, y por qué
 

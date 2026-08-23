@@ -7,13 +7,13 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException
+from neo4j import AsyncGraphDatabase
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct
-from neo4j import AsyncGraphDatabase
+from qdrant_client.models import Distance, PointStruct, VectorParams
 
 app = FastAPI(title="Correlation Service", docs_url=None, redoc_url=None)
 
@@ -122,7 +122,7 @@ async def correlate(request: CorrelationRequest):
         confidence_score=overall_score,
         model_version="nomic-embed-text-v1.0",
         kb_version=os.getenv("KB_VERSION", "v1.0"),
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=datetime.now(UTC).isoformat(),
     )
 
 

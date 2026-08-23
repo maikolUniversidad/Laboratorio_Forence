@@ -1,0 +1,151 @@
+---
+# =============================================================================
+# NetworkPolicies de Zona 0.
+#
+# Esta zona sale a internet, y SOLO esta. Pero "sale a internet" no significa
+# "conectada": significa que puede iniciar conexiones HTTPS hacia fuera y que
+# NO puede alcanzar el laboratorio.
+#
+# El flujo es unidireccional: 0 → 2 → 1. El paso a Zona 2 es un medio FÍSICO
+# cifrado con verificación de manifiesto, no una ruta de red. Por eso aquí no
+# hay ninguna regla que permita llegar a lab-zona1: no es que esté restringida,
+# es que no existe.
+# =============================================================================
+
+# ── 1. Denegar todo por defecto ──────────────────────────────────────────────
+# Base sobre la que se abren excepciones. Sin esta, olvidar una policy deja el
+# tráfico abierto; con ella, olvidarla deja el tráfico cerrado. Fallar cerrado.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: denegar-todo-por-defecto
+  namespace: lab-zona0
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+
+---
+# ── 2. Salida a internet: solo HTTPS, y nunca hacia la red interna ───────────
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-salida-internet
+  namespace: lab-zona0
+  annotations:
+    descripcion: >-
+      Unica autorizacion de salida a internet de todo el sistema. Los portales
+      de datos publicos colombianos (datos.gov.co, SECOP, CGR, SUIFP, SGR,
+      CUIPO, Registraduria) hablan HTTPS.
+spec:
+  podSelector:
+    matchLabels:
+      app: recoleccion
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              # Rangos privados RFC1918: internet es lo de FUERA. Sin estas
+              # exclusiones, "salida a internet" incluiría toda la red interna
+              # de la organización, que es exactamente lo que no queremos.
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              # Enlace local y metadatos de nube: 169.254.169.254 es el
+              # endpoint de credenciales de instancia en la mayoría de nubes, y
+              # un scraper con SSRF podría leerlo.
+              - 169.254.0.0/16
+              # Multicast y reservados.
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443
+
+---
+# ── 3. DNS ───────────────────────────────────────────────────────────────────
+# Sin esto, la regla anterior no sirve: no se puede resolver datos.gov.co.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-dns
+  namespace: lab-zona0
+spec:
+  podSelector:
+    matchLabels:
+      app: recoleccion
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# ── 4. Entrada: solo la consola de operación, desde dentro del namespace ─────
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-entrada-consola
+  namespace: lab-zona0
+  annotations:
+    descripcion: >-
+      El panel de operacion (lab-forense-recoleccion-ui) consume esta API. No se
+      expone a internet: se alcanza desde la red de administracion.
+spec:
+  podSelector:
+    matchLabels:
+      app: recoleccion
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              zone: zona0
+      ports:
+        - protocol: TCP
+          port: 8000
+
+---
+# ── 5. Prohibición explícita hacia el laboratorio ────────────────────────────
+# Redundante con la regla 1 y con las exclusiones RFC1918 de la regla 2, y esa
+# es la intención: es la frontera cuyo incumplimiento invalida la prueba, así
+# que se declara además de deducirse. Quien lea este fichero tiene que ver la
+# prohibición escrita, no inferirla de un `except`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prohibir-acceso-al-laboratorio
+  namespace: lab-zona0
+  annotations:
+    descripcion: >-
+      Zona 0 NUNCA alcanza Zona 1 ni Zona 3 por red. El corpus viaja por medio
+      fisico cifrado con manifiesto SHA-256 y pasa cuarentena
+      (services/recoleccion/scripts/exportar_corpus.py). El error mas grave
+      posible en este sistema es abrir una ruta de red desde aqui hacia el
+      laboratorio.
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchExpressions:
+              - key: zone
+                operator: NotIn
+                values: ["zona1", "zona3"]

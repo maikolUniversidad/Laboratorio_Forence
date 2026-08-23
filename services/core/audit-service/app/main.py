@@ -8,12 +8,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
 from pydantic import BaseModel
-from prometheus_client import Counter, generate_latest, CONTENT_TYPE_LATEST
 from starlette.responses import Response
 
 app = FastAPI(title="Audit Service", docs_url=None, redoc_url=None)
@@ -69,7 +69,7 @@ async def log_event(event: AuditEvent) -> AuditRecord:
     global _last_hash
 
     record_id = str(uuid4())
-    timestamp = datetime.now(timezone.utc).isoformat()
+    timestamp = datetime.now(UTC).isoformat()
     zone = event.zone or ZONE
 
     event_data = {

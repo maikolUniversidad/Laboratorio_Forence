@@ -1,0 +1,22 @@
+# GENERADO desde el grupo `recoleccion` de pyproject.toml + uv.lock (ADR 0008).
+# Regenerar con `make deps-export`; no editar a mano.
+-r ../../shared/requirements-base.txt
+
+# ── Scrapers ────────────────────────────────────────────────────────────────
+requests==2.32.3
+APScheduler==3.10.4
+
+# certifi es la razon de que ya no haga falta verify=False: es el almacen de
+# confianza que usa app/red.py. Va explicito y no como dependencia transitiva
+# de requests, porque aqui es una decision de seguridad, no un detalle.
+certifi>=2024.7.4
+
+# Selenium lo usa UN solo scraper de siete (datos_gov). El import esta protegido
+# y degrada a "modo solo API REST", asi que la imagen `base` puede prescindir de
+# el; solo el objetivo `con-navegador` lo necesita de verdad.
+selenium==4.27.1
+
+# ── Parsing documental (chunker) ────────────────────────────────────────────
+pdfplumber==0.11.4
+python-docx==1.1.2
+openpyxl==3.1.5

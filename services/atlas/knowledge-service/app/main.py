@@ -14,7 +14,7 @@ Reglas duras:
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -36,6 +36,7 @@ from app.schemas import (
     RetrievalResponse,
 )
 from app.vectors import EMBEDDING_MODEL, VectorBackend
+from shared.tls import verificacion_tls
 
 KB_PATH = Path(os.getenv("KB_PATH", "/kb"))
 KB_VERSION = os.getenv("KB_VERSION", "kb-patrones-v1.0")
@@ -64,7 +65,7 @@ async def _require_auth(
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=10, verify=os.getenv("TLS_CA_BUNDLE", "") or False) as client:
+        async with httpx.AsyncClient(timeout=10, verify=verificacion_tls(AUTH_SERVICE_URL)) as client:
             resp = await client.post(
                 f"{AUTH_SERVICE_URL}/auth/verify", json={"token": credentials.credentials}
             )
@@ -82,7 +83,7 @@ def _reload_index() -> None:
     global _loaded_at, _notes
     chunks = load_kb(KB_PATH, KB_VERSION)
     _index.build(chunks)
-    _loaded_at = datetime.now(timezone.utc).isoformat()
+    _loaded_at = datetime.now(UTC).isoformat()
     _notes = []
     if not chunks:
         _notes.append(f"KB vacía o inexistente en {KB_PATH}")

@@ -1,0 +1,713 @@
+{
+  "components": {
+    "schemas": {
+      "AlertDecision": {
+        "description": "Las dos únicas decisiones que el perito puede tomar sobre una alerta.\n\nAntes era un `str` validado a mano dentro del handler. Como enum entra en el\nopenapi.json, y el cliente TypeScript pasa a tener un tipo cerrado en vez de\nun string libre: un valor inválido deja de ser posible en el frontend.",
+        "enum": [
+          "VALIDATED",
+          "FALSE_POSITIVE"
+        ],
+        "title": "AlertDecision",
+        "type": "string"
+      },
+      "AlertValidation": {
+        "properties": {
+          "alert_id": {
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/AlertDecision"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "perito_id": {
+            "title": "Perito Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_id",
+          "decision",
+          "notes",
+          "perito_id"
+        ],
+        "title": "AlertValidation",
+        "type": "object"
+      },
+      "CaseAlertsResponse": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "type": "object"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "alerts"
+        ],
+        "title": "CaseAlertsResponse",
+        "type": "object"
+      },
+      "CaseGraphResponse": {
+        "description": "Grafo del caso, ya calculado en Zona 1. Zona 3 solo lo sirve.\n\n`degraded` y `source` no son decorativos: el peritaje debe declarar con qué\ncalidad de búsqueda se produjo cada hallazgo. Si el grafo viene de los\nwikilinks de la KB porque Neo4j no contestó, el perito tiene que verlo.",
+        "properties": {
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "title": "Degraded",
+            "type": "boolean"
+          },
+          "degraded_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degraded Reason"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "kb_version": {
+            "title": "Kb Version",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "nodes",
+          "edges",
+          "source",
+          "kb_version"
+        ],
+        "title": "CaseGraphResponse",
+        "type": "object"
+      },
+      "CaseSummary": {
+        "properties": {
+          "alert_count": {
+            "title": "Alert Count",
+            "type": "integer"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "case_name": {
+            "title": "Case Name",
+            "type": "string"
+          },
+          "case_number": {
+            "title": "Case Number",
+            "type": "string"
+          },
+          "last_updated": {
+            "title": "Last Updated",
+            "type": "string"
+          },
+          "pending_validations": {
+            "title": "Pending Validations",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "case_number",
+          "case_name",
+          "status",
+          "alert_count",
+          "pending_validations",
+          "last_updated"
+        ],
+        "title": "CaseSummary",
+        "type": "object"
+      },
+      "GraphEdge": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "meta": {
+            "title": "Meta",
+            "type": "object"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "weight": {
+            "default": 1.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "kind"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphNode": {
+        "properties": {
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Case Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GraphNodeKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meta": {
+            "title": "Meta",
+            "type": "object"
+          },
+          "namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Namespace"
+          },
+          "weight": {
+            "default": 1.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "kind"
+        ],
+        "title": "GraphNode",
+        "type": "object"
+      },
+      "GraphNodeKind": {
+        "enum": [
+          "doc",
+          "pattern",
+          "entity",
+          "case",
+          "alert",
+          "evidence",
+          "agent"
+        ],
+        "title": "GraphNodeKind",
+        "type": "string"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "zone",
+          "service"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "SessionResponse": {
+        "description": "Respuesta del ingreso. No lleva más claims del token de los necesarios para\nque la interfaz decida qué mostrar: el resto se verifica en el servidor en\ncada petición, y exponerlos aquí solo daría al navegador información que no\nnecesita.",
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "token_type": {
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token"
+        ],
+        "title": "SessionResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationReceipt": {
+        "description": "Constancia de la firma del perito.\n\nEs la acción más importante del sistema —la única escritura que produce el\nlaboratorio— así que la respuesta dice quién validó y cuándo, no solo que la\noperación salió bien.",
+        "properties": {
+          "alert_id": {
+            "title": "Alert Id",
+            "type": "string"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/AlertDecision"
+          },
+          "validated_at": {
+            "title": "Validated At",
+            "type": "string"
+          },
+          "validated_by": {
+            "title": "Validated By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alert_id",
+          "case_id",
+          "decision",
+          "validated_by",
+          "validated_at"
+        ],
+        "title": "ValidationReceipt",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "API del portal del perito. Solo resultados: la evidencia nunca sale de Zona 1.",
+    "title": "Case Portal — Zona 3",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/auth/session": {
+      "post": {
+        "description": "El navegador nunca habla directo con auth-service: el portal es quien lo\nconsulta y comprueba que el token emitido sea de Zona 3 y de un rol con\nacceso. Así un usuario válido de otra zona no entra por la puerta de atrás.\n\nLa contraseña no se registra en el audit log — solo el intento y su\nresultado.",
+        "operationId": "crearSesion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Intercambia credenciales por un token de sesión",
+        "tags": [
+          "sesion"
+        ]
+      }
+    },
+    "/cases": {
+      "get": {
+        "operationId": "listarCasos",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CaseSummary"
+                  },
+                  "title": "Response Listarcasos",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Casos asignados al perito autenticado",
+        "tags": [
+          "casos"
+        ]
+      }
+    },
+    "/cases/{case_id}/alerts": {
+      "get": {
+        "description": "Solo alertas — no evidencia original. La evidencia vive en Zona 1 y no cruza.",
+        "operationId": "listarAlertasDelCaso",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseAlertsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Alertas del caso pendientes de validación",
+        "tags": [
+          "alertas"
+        ]
+      }
+    },
+    "/cases/{case_id}/alerts/{alert_id}/validate": {
+      "post": {
+        "description": "Esta es la acción más importante del sistema — el humano firma.\n\nEs también la única escritura que produce el laboratorio: la IA genera\nalertas, el perito las convierte en hallazgo. Solo peritos senior o\nsupervisores pueden validar.",
+        "operationId": "validarAlerta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertValidation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "El perito valida o descarta una alerta",
+        "tags": [
+          "alertas"
+        ]
+      }
+    },
+    "/cases/{case_id}/graph": {
+      "get": {
+        "description": "Grafo ya calculado en Zona 1; aquí solo se sirve. Es lo que consume el\nvisualizador del frontend.\n\nEl `response_model` actúa además como barrera: cualquier campo que el\nfichero de resultados traiga y no esté declarado en el contrato se queda\nfuera, y un grafo malformado falla en vez de servirse a medias. En un\nsistema probatorio fallar cerrado es la opción correcta.",
+        "operationId": "obtenerGrafoDelCaso",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseGraphResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Grafo de relaciones del caso",
+        "tags": [
+          "grafo"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "consultarSalud",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Estado del portal",
+        "tags": [
+          "salud"
+        ]
+      }
+    }
+  }
+}

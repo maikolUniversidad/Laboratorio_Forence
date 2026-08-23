@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import UTC
 
 import httpx
 
@@ -21,10 +22,17 @@ from app.schemas import (
     BroadcastReply,
 )
 from app.store import RuntimeStore
+from shared.tls import verificacion_tls
 
 AUDIT_SERVICE_URL = os.getenv("AUDIT_SERVICE_URL", "http://audit-service:9004")
 KB_VERSION = os.getenv("KB_VERSION", "kb-patrones-v1.0")
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False
+# La confianza TLS se resuelve por llamada en shared/tls.py.
+#
+# Aqui habia `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`: si la
+# variable no estaba definida -y no lo esta por defecto en ninguna parte- toda
+# llamada HTTPS de este servicio corria sin verificar, en silencio. Los
+# manifiestos de Zona 1 apuntan a https:// en todas partes, asi que la PKI del
+# laboratorio estaba siendo decorativa en el despliegue real.
 BROADCAST_CONCURRENCY = int(os.getenv("BROADCAST_CONCURRENCY", "4"))
 
 
@@ -89,9 +97,9 @@ class AgentRuntime:
             run.degraded = result.degraded
             run.degraded_reason = result.degraded_reason
 
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        run.finished_at = datetime.now(timezone.utc).isoformat()
+        run.finished_at = datetime.now(UTC).isoformat()
         self.store.insert_run(run)
         await self._audit(run, requires_validation=bool(result and result.requires_human_validation))
         return run
@@ -161,7 +169,7 @@ class AgentRuntime:
             },
         }
         try:
-            async with httpx.AsyncClient(timeout=10, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=10, verify=verificacion_tls(AUDIT_SERVICE_URL)) as client:
                 await client.post(f"{AUDIT_SERVICE_URL}/audit/log", json=payload)
         except Exception:  # noqa: BLE001
             pass

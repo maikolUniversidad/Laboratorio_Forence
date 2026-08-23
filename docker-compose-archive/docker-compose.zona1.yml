@@ -171,7 +171,7 @@ services:
   # Neo4j — grafo de conocimiento (red de contactos, casos)
   neo4j:
     <<: *common
-    image: neo4j:5.19-enterprise
+    image: neo4j:5.19-community
     container_name: lab-neo4j
     environment:
       NEO4J_AUTH_FILE: /run/secrets/neo4j_auth

@@ -27,12 +27,19 @@ from app.schemas import (
     KbChunk,
     KbNamespace,
 )
+from shared.tls import verificacion_tls
 
 NEO4J_HTTP_URL = os.getenv("NEO4J_HTTP_URL", "")     # p.ej. https://neo4j:7473
 NEO4J_USER = os.getenv("NEO4J_USER", "neo4j")
 NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD", "")
 NEO4J_DATABASE = os.getenv("NEO4J_DATABASE", "neo4j")
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False
+# La confianza TLS se resuelve por llamada en shared/tls.py.
+#
+# Aqui habia `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`: si la
+# variable no estaba definida -y no lo esta por defecto en ninguna parte- toda
+# llamada HTTPS de este servicio corria sin verificar, en silencio. Los
+# manifiestos de Zona 1 apuntan a https:// en todas partes, asi que la PKI del
+# laboratorio estaba siendo decorativa en el despliegue real.
 TIMEOUT = float(os.getenv("GRAPH_TIMEOUT_SECONDS", "20"))
 
 MAX_NODES = int(os.getenv("GRAPH_MAX_NODES", "400"))
@@ -86,7 +93,7 @@ class GraphBackend:
             ]
         }
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT, verify=verificacion_tls(NEO4J_HTTP_URL)) as client:
                 resp = await client.post(
                     f"{NEO4J_HTTP_URL}/db/{NEO4J_DATABASE}/tx/commit",
                     auth=(NEO4J_USER, NEO4J_PASSWORD),

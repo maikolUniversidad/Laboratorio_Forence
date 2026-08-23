@@ -12,6 +12,7 @@ import os
 import httpx
 
 from app.schemas import BackendStatus, KbChunk
+from shared.tls import verificacion_tls
 
 QDRANT_URL = os.getenv("QDRANT_URL", "")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
@@ -19,7 +20,13 @@ QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "gbrain_forense")
 EMBEDDING_URL = os.getenv("EMBEDDING_URL", "")           # p.ej. http://ollama:11434
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "nomic-embed-text-v1")
 EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False     # air-gap: CA interna o sin verificar
+# La confianza TLS se resuelve por llamada en shared/tls.py.
+#
+# Aqui habia `TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False`: si la
+# variable no estaba definida -y no lo esta por defecto en ninguna parte- toda
+# llamada HTTPS de este servicio corria sin verificar, en silencio. Los
+# manifiestos de Zona 1 apuntan a https:// en todas partes, asi que la PKI del
+# laboratorio estaba siendo decorativa en el despliegue real.
 TIMEOUT = float(os.getenv("VECTOR_TIMEOUT_SECONDS", "20"))
 
 
@@ -49,7 +56,7 @@ class VectorBackend:
         if not self.configured or not texts:
             return None
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT, verify=verificacion_tls(EMBEDDING_URL)) as client:
                 vectors: list[list[float]] = []
                 for text in texts:
                     resp = await client.post(
@@ -74,7 +81,7 @@ class VectorBackend:
         if not self.configured:
             return False
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT, verify=verificacion_tls(QDRANT_URL)) as client:
                 headers = {"api-key": QDRANT_API_KEY} if QDRANT_API_KEY else {}
                 existing = await client.get(
                     f"{QDRANT_URL}/collections/{QDRANT_COLLECTION}", headers=headers
@@ -111,10 +118,10 @@ class VectorBackend:
                     "kb_version": chunk.kb_version,
                 },
             }
-            for chunk, vector in zip(chunks, vectors)
+            for chunk, vector in zip(chunks, vectors, strict=False)
         ]
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT * 3, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT * 3, verify=verificacion_tls(QDRANT_URL)) as client:
                 headers = {"api-key": QDRANT_API_KEY} if QDRANT_API_KEY else {}
                 resp = await client.put(
                     f"{QDRANT_URL}/collections/{QDRANT_COLLECTION}/points?wait=true",
@@ -150,7 +157,7 @@ class VectorBackend:
             body["filter"] = {"must": must}
 
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT, verify=TLS_VERIFY) as client:
+            async with httpx.AsyncClient(timeout=TIMEOUT, verify=verificacion_tls(QDRANT_URL)) as client:
                 headers = {"api-key": QDRANT_API_KEY} if QDRANT_API_KEY else {}
                 resp = await client.post(
                     f"{QDRANT_URL}/collections/{QDRANT_COLLECTION}/points/search",

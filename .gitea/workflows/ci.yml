@@ -1,0 +1,153 @@
+# =============================================================================
+# CI del Laboratorio Forense Digital — Gitea Actions autoalojado.
+#
+# El laboratorio NO tiene internet. Este pipeline no descarga nada de PyPI ni de
+# Docker Hub: todo viene del índice interno (devpi) y del registro interno
+# (Harbor). Ver docs/ci-offline.md.
+#
+# Orden deliberado: lo barato y bloqueante primero. Un secreto en el histórico o
+# una frontera de módulo rota no deben esperar veinte minutos de tests para
+# aparecer.
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+    branches: [main]
+
+env:
+  # Índice interno. Sin esto, `uv` intenta salir a PyPI y el job se cuelga
+  # esperando una red que no existe.
+  UV_INDEX_URL: ${{ vars.DEVPI_URL }}
+  UV_NO_INDEX_FALLBACK: "1"
+  # El lockfile manda: si alguien cambió pyproject.toml sin regenerar uv.lock,
+  # `--frozen` falla en vez de resolver por su cuenta.
+  UV_FROZEN: "1"
+
+jobs:
+  # ── 1. Barato y bloqueante ─────────────────────────────────────────────────
+  guardias:
+    runs-on: lab-runner
+    container:
+      image: ${{ vars.HARBOR_URL }}/lab/python:3.12-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # El escaneo de secretos necesita TODO el histórico, no el último
+          # commit: un secreto borrado sigue en los objetos de git y sigue
+          # siendo recuperable por cualquiera que clone.
+          fetch-depth: 0
+
+      - name: Secretos en todo el historico
+        run: python scripts/escanear-secretos.py
+
+      - name: Fronteras entre modulos
+        # Sostiene la promesa del ADR 0004. Sin esto los módulos se enredan en
+        # seis meses y `make split-repo` deja de ser viable.
+        run: python scripts/verificar-fronteras.py
+
+      - name: Lint
+        run: uv run --group dev ruff check .
+
+  # ── 2. Suite bloqueante ────────────────────────────────────────────────────
+  pruebas:
+    runs-on: lab-runner
+    needs: guardias
+    container:
+      image: ${{ vars.HARBOR_URL }}/lab/python:3.12-ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar desde el lockfile
+        run: uv sync --frozen --group dev
+
+      # Se ejecuta ANTES que el resto y por separado. Si el aislamiento por
+      # expediente falla, no se despliega nada, y no hace falta saber si además
+      # fallaba otra cosa.
+      - name: Aislamiento por expediente (BLOQUEANTE)
+        run: uv run --group dev python -m pytest tests/datos -q
+
+      - name: Cadena de custodia (BLOQUEANTE)
+        run: uv run --group dev python -m pytest tests/custodia -q
+
+      - name: Integridad de frontera 0-2 (BLOQUEANTE)
+        run: uv run --group dev python -m pytest tests/recoleccion -q
+
+      - name: Contrato y propiedades (Schemathesis + Hypothesis)
+        run: uv run --group dev python -m pytest tests/contrato tests/shared -q
+
+      - name: Resto de la suite
+        run: uv run --group dev python -m pytest tests -q -m "not integracion"
+
+      # Cobertura exigente SOLO donde el fallo es de custodia. No hay umbral
+      # global alto a propósito: obligaría a escribir pruebas de relleno sobre
+      # código que no las merece.
+      - name: Cobertura de las rutas criticas
+        run: |
+          uv run --group dev python -m pytest tests -q -m "not integracion" \
+            --cov --cov-report=term-missing
+          uv run --group dev python -m coverage report \
+            --include="shared/crypto/*,shared/datos/*,modules/transversal/boveda/*" \
+            --fail-under=90
+
+  # ── 3. Integración con Mongo real ──────────────────────────────────────────
+  integracion:
+    runs-on: lab-runner
+    needs: pruebas
+    container:
+      image: ${{ vars.HARBOR_URL }}/lab/python:3.12-ci
+    services:
+      mongodb:
+        image: ${{ vars.HARBOR_URL }}/lab/mongo:7.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: uv sync --frozen --group dev --group integracion
+      # Verifica la tercera barrera: que el validador de $jsonSchema rechace
+      # documentos sin expediente aunque la aplicación se equivoque.
+      - run: uv run python -m pytest tests/integracion -q -m integracion
+
+  # ── 4. Contrato con el frontend ────────────────────────────────────────────
+  contrato:
+    runs-on: lab-runner
+    needs: guardias
+    container:
+      image: ${{ vars.HARBOR_URL }}/lab/python:3.12-ci
+    steps:
+      - uses: actions/checkout@v4
+      - run: uv sync --frozen --group dev
+
+      # Falla si alguien cambió un endpoint y no regeneró el contrato: el
+      # frontend estaría generando su cliente contra una API que ya no existe.
+      - name: El contrato coincide con el codigo
+        run: uv run python scripts/export-openapi.py --all --check
+
+      - name: Publicar openapi.json como artefacto
+        uses: actions/upload-artifact@v3
+        with:
+          name: contrato-openapi
+          path: contracts/*.openapi.json
+
+  # ── 5. Imágenes ────────────────────────────────────────────────────────────
+  imagenes:
+    runs-on: lab-runner
+    needs: [pruebas, contrato]
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      # Dos objetivos: `base` sin navegador para los seis scrapers REST, y
+      # `con-navegador` solo para datos_gov. La separación ES la reducción de
+      # privilegios (ver services/recoleccion/README.md).
+      - name: recoleccion (Zona 0)
+        run: |
+          docker build --target base \
+            -t ${{ vars.HARBOR_URL }}/lab/recoleccion:base-${{ github.sha }} \
+            services/recoleccion
+          docker build --target con-navegador \
+            -t ${{ vars.HARBOR_URL }}/lab/recoleccion:navegador-${{ github.sha }} \
+            services/recoleccion
+
+      - name: Publicar en Harbor
+        run: docker push --all-tags ${{ vars.HARBOR_URL }}/lab/recoleccion

@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Zona 0 — Recolección. Se despliega POR SEPARADO de Zona 1, a propósito:
+# `make zona1-up` no debe poder levantar nada que tenga salida a internet.
+namespace: lab-zona0
+
+resources:
+  - namespace.yml
+  - network-policies.yml
+  - recoleccion.yml
+
+commonLabels:
+  zone: zona0
+  managed-by: kustomize

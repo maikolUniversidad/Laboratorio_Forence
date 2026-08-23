@@ -1,0 +1,206 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recoleccion
+  namespace: lab-zona0
+  labels:
+    app: recoleccion
+    zone: zona0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recoleccion
+  template:
+    metadata:
+      labels:
+        app: recoleccion
+        zone: zona0
+    spec:
+      serviceAccountName: recoleccion
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: recoleccion
+          # Objetivo `base` del Dockerfile: SIN navegador. Seis de los siete
+          # scrapers hablan REST y no lo necesitan. El scraper de datos.gov
+          # degrada solo a "modo API REST" y lo declara en su log.
+          image: lab-forense/recoleccion:base
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: PORT
+              value: "8000"
+            - name: DB_PATH
+              value: /app/data/extraccion_lab.db
+            - name: SELENIUM_DISPONIBLE
+              value: "0"
+            # Directorio del corpus, que es lo que empaqueta la frontera 0→2.
+            - name: CORPUS_DIR
+              value: /app/data
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: corpus
+              mountPath: /app/data
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "4"
+              memory: 8Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: corpus
+          persistentVolumeClaim:
+            claimName: corpus-zona0
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+
+---
+# =============================================================================
+# Scraper con navegador — datos.gov.co, el ÚNICO que usa Selenium
+#
+# Despliegue aparte y no un contenedor más en el pod anterior: si el navegador
+# viviera junto a los otros seis scrapers, el coste de tenerlo (más superficie,
+# más memoria, /dev/shm) lo pagarían todos. Aislado, seis de siete corren en una
+# imagen que ni siquiera contiene un navegador.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recoleccion-navegador
+  namespace: lab-zona0
+  labels:
+    app: recoleccion
+    componente: navegador
+    zone: zona0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recoleccion
+      componente: navegador
+  template:
+    metadata:
+      labels:
+        app: recoleccion
+        componente: navegador
+        zone: zona0
+    spec:
+      serviceAccountName: recoleccion
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: recoleccion-navegador
+          image: lab-forense/recoleccion:con-navegador
+          env:
+            - name: SELENIUM_DISPONIBLE
+              value: "1"
+            - name: DB_PATH
+              value: /app/data/extraccion_lab.db
+            - name: CHROMIUM_FLAGS
+              value: "--headless=new --no-sandbox --disable-dev-shm-usage --disable-gpu"
+          # Sin cap_add: SYS_ADMIN y sin shm_size: 2gb, que es lo que pedía el
+          # compose original "por Chrome".
+          #
+          # SYS_ADMIN no hacía falta: se pedía para el sandbox de Chromium, que
+          # necesita user namespaces. Se desactiva el sandbox y el aislamiento lo
+          # pone el contenedor —usuario sin privilegios, capacidades eliminadas,
+          # seccomp—, que aquí es más fuerte porque además acota qué syscalls
+          # puede hacer el proceso entero, no solo el renderizador.
+          #
+          # shm_size tampoco: con --disable-dev-shm-usage, Chromium usa /tmp en
+          # lugar de /dev/shm. Es algo más lento y da igual: raspamos HTML.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: corpus
+              mountPath: /app/data
+            - name: tmp
+              # Aquí acaba lo que Chromium habría puesto en /dev/shm, de ahí el
+              # tamaño. En memoria y no en disco: son páginas de trabajo, no
+              # corpus, y no deben sobrevivir al pod.
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 6Gi
+      volumes:
+        - name: corpus
+          persistentVolumeClaim:
+            claimName: corpus-zona0
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recoleccion
+  namespace: lab-zona0
+spec:
+  selector:
+    app: recoleccion
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: corpus-zona0
+  namespace: lab-zona0
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      # Dimensionado por lo que declara scripts/extraccion_completa.py: SECOP
+      # ~8,7M registros, SUIFP ~3M, SGR ~600K, CUIPO ~800K, Contraloría ~200K,
+      # Registraduría ~500K. Unos 14M de registros mas los documentos adjuntos.
+      storage: 2Ti

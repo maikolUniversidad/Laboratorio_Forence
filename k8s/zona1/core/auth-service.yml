@@ -67,8 +67,14 @@ spec:
               value: "500"
             - name: REDIS_URL
               value: "rediss://redis.lab-zona1.svc.cluster.local:6380"
-            - name: DB_URL
-              value: "postgresql://auth_user@postgres.lab-zona1.svc.cluster.local:5432/forense_lab"
+            # El nombre importa: shared/datos/cliente.py lee MONGO_URL y falla
+            # al arrancar si no esta. Con DB_URL, la variable se ignoraba en
+            # silencio -que es la misma familia de defecto que RESULTS_MOUNT
+            # frente a RESULTS_STORE_PATH en el portal.
+            - name: MONGO_URL
+              value: "mongodb://mongodb.lab-zona1.svc.cluster.local:27017/lab_forense?tls=true"
+            - name: MONGO_DATABASE
+              value: "lab_forense"
           volumeMounts:
             - name: tls
               mountPath: /tls

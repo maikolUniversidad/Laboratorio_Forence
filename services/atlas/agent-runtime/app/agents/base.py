@@ -14,18 +14,16 @@ Reglas que ningún agente puede romper:
 """
 from __future__ import annotations
 
-import os
 import time
 from abc import ABC, abstractmethod
 
-import httpx
 from pydantic import BaseModel
 
 from app.schemas import AgentDescriptor, AgentResult, ToolCall
 
-TLS_VERIFY = os.getenv("TLS_CA_BUNDLE", "") or False
-SERVICE_TIMEOUT = float(os.getenv("AGENT_SERVICE_TIMEOUT_SECONDS", "120"))
-SERVICE_TOKEN = os.getenv("SERVICE_TOKEN", "")
+# Ya no hay timeout de servicio ni token entre servicios: el despacho es en proceso.
+# Lo que acotaba SERVICE_TIMEOUT lo acota ahora la tarea ARQ que envuelve la corrida
+# (shared/tareas), que ademas persiste checkpoints y sobrevive a un corte.
 
 
 class RunContext(BaseModel):
@@ -102,35 +100,34 @@ class ForensicAgent(ABC):
         return "\n".join(lines)
 
 
-class ServiceBackedAgent(ForensicAgent):
+class ModuleBackedAgent(ForensicAgent):
     """
-    Agente cuyo `run()` delega en un microservicio del pipeline.
+    Agente cuyo `run()` delega en un módulo de `lab-core`, **en proceso**.
 
-    El runtime no reimplementa análisis: el trabajo pesado vive en su servicio
-    (normalización, correlación, SECOP…). El agente es la fachada que Atlas
-    invoca, que registra la corrida y que sabe conversar sobre el resultado.
+    Antes esto era `ServiceBackedAgent` y hablaba HTTP:
+
+        service_url_env = "NORMALIZATION_SERVICE_URL"
+        service_default_url = "http://normalization-service:8201"
+
+    Ninguno de esos servicios existía. Y la clase de fallo que produce una URL mala es
+    la peor posible: falla **en el momento de la llamada**, en producción, no al
+    arrancar. Es lo que ya había pasado con `auth-service`, que escucha en 8000 mientras
+    dos servicios lo llamaban en `:8001` y `:9000` sin que nadie lo notara.
+
+    Ahora el destino se resuelve por nombre contra `modules.registro`, así que un nombre
+    equivocado revienta al construir el registro —al arrancar el proceso, con la lista
+    de nombres válidos delante— y no a mitad del análisis de un expediente.
+
+    El descriptor no cambia: su campo `service` sigue siendo la interfaz publicada del
+    agente, solo que ahora resuelve a un import en lugar de a una URL.
     """
 
-    service_url_env: str = ""
-    service_default_url: str = ""
-    run_path: str = "/run"
+    #: Nombre en `modules.registro.CATALOGO`. Se toma del descriptor si no se declara.
+    modulo: str = ""
 
     @property
-    def service_url(self) -> str:
-        return os.getenv(self.service_url_env, self.service_default_url)
-
-    async def _call_service(self, path: str, body: dict) -> tuple[bool, object, int]:
-        started = time.perf_counter()
-        headers = {"Authorization": f"Bearer {SERVICE_TOKEN}"} if SERVICE_TOKEN else {}
-        try:
-            async with httpx.AsyncClient(timeout=SERVICE_TIMEOUT, verify=TLS_VERIFY) as client:
-                resp = await client.post(f"{self.service_url}{path}", json=body, headers=headers)
-                resp.raise_for_status()
-                took = int((time.perf_counter() - started) * 1000)
-                return True, resp.json(), took
-        except Exception as err:  # noqa: BLE001
-            took = int((time.perf_counter() - started) * 1000)
-            return False, f"{type(err).__name__}: {err}", took
+    def nombre_modulo(self) -> str:
+        return self.modulo or self.descriptor.service
 
     def _require_case(self, context: RunContext) -> AgentResult | None:
         if not context.case_id:
@@ -141,57 +138,69 @@ class ServiceBackedAgent(ForensicAgent):
         return None
 
     async def run(self, context: RunContext) -> AgentResult:
-        missing = self._require_case(context)
-        if missing:
-            return missing
+        falta = self._require_case(context)
+        if falta:
+            return falta
 
-        body = {
-            "case_id": context.case_id,
-            "plan_id": context.plan_id,
-            "task_id": context.task_id,
-            **context.inputs,
-        }
-        ok, payload, took = await self._call_service(self.run_path, body)
+        # Import diferido: el runtime puede cargarse en un proceso que no tenga los
+        # modulos -por ejemplo, para inspeccionar el roster- sin arrastrarlos.
+        from modules import ModuloDesconocido, obtener
+        from shared.datos import ExpedienteId
 
-        if not ok:
+        entrada = {"plan_id": context.plan_id, "task_id": context.task_id, **context.inputs}
+        etiqueta = f"{self.nombre_modulo}.ejecutar"
+        started = time.perf_counter()
+
+        try:
+            expediente = ExpedienteId.desde_texto(context.case_id)
+            modulo = obtener(self.nombre_modulo)
+            resultado = await modulo.ejecutar(expediente, entrada)
+        except ModuloDesconocido as err:
+            # Error de configuracion del roster, no del caso. Se distingue del fallo de
+            # ejecucion porque la accion correctiva es otra: revisar el catalogo.
+            took = int((time.perf_counter() - started) * 1000)
             return AgentResult(
                 ok=False,
-                summary=f"{self.descriptor.service} no respondió: {payload}",
+                summary=f"El agente {self.descriptor.id} apunta a un modulo inexistente: {err}",
                 degraded=True,
-                degraded_reason=str(payload),
-                tool_calls=[
-                    ToolCall(
-                        name=f"{self.descriptor.service}{self.run_path}",
-                        arguments=body,
-                        result_summary=str(payload),
-                        ok=False,
-                        took_ms=took,
-                    )
-                ],
+                degraded_reason="modulo_desconocido",
+                tool_calls=[ToolCall(name=etiqueta, arguments=entrada,
+                                     result_summary=str(err), ok=False, took_ms=took)],
+            )
+        except Exception as err:  # noqa: BLE001
+            # Un modulo que revienta no puede tumbar la corrida entera: el perito tiene
+            # que ver que ESE analisis fallo y por que, no un error generico.
+            took = int((time.perf_counter() - started) * 1000)
+            return AgentResult(
+                ok=False,
+                summary=f"{self.nombre_modulo} fallo: {type(err).__name__}: {err}",
+                degraded=True,
+                degraded_reason=f"{type(err).__name__}: {err}",
+                tool_calls=[ToolCall(name=etiqueta, arguments=entrada,
+                                     result_summary=str(err), ok=False, took_ms=took)],
             )
 
-        data = payload if isinstance(payload, dict) else {"result": payload}
+        took = resultado.duracion_ms or int((time.perf_counter() - started) * 1000)
         return AgentResult(
-            ok=bool(data.get("ok", True)),
-            summary=str(data.get("summary") or self._summarize(data)),
-            data=data,
-            citations=list(data.get("citations", [])),
-            requires_human_validation=bool(data.get("requires_human_validation", False)),
+            ok=resultado.ok,
+            summary=resultado.resumen,
+            data=resultado.datos,
+            citations=resultado.citas,
+            degraded=resultado.degradado,
+            degraded_reason=resultado.motivo_degradacion,
             tool_calls=[
                 ToolCall(
-                    name=f"{self.descriptor.service}{self.run_path}",
-                    arguments=body,
-                    result_summary=str(data.get("summary") or "ejecución completada"),
-                    citations=list(data.get("citations", [])),
-                    ok=True,
+                    name=etiqueta,
+                    arguments=entrada,
+                    result_summary=resultado.resumen,
+                    citations=resultado.citas,
+                    ok=resultado.ok,
                     took_ms=took,
                 )
             ],
         )
 
-    def _summarize(self, data: dict) -> str:
-        """Resumen por defecto cuando el servicio no trae uno propio."""
-        counts = {k: len(v) for k, v in data.items() if isinstance(v, list)}
-        if counts:
-            return "; ".join(f"{k}: {n}" for k, n in counts.items())
-        return "Ejecución completada sin resumen del servicio."
+
+#: Alias de compatibilidad. El nombre viejo describia un despacho HTTP que ya no
+#: existe; se conserva para no romper imports mientras se completa el Bloque 7.
+ServiceBackedAgent = ModuleBackedAgent
